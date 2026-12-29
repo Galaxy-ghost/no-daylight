@@ -15,10 +15,14 @@ export interface Flight {
   duration: number;
   hop: number;
 }
+/** Closer than this, the loops of the cloth are too big to read words on. */
+const MOST_PER_MM = 28;
+
 export class Viewport {
   width = innerWidth;
   height = innerHeight;
-  small = this.width < 820;
+  /** The upright layout, for phones and for tablets held upright. */
+  small = this.width < 820 || this.height > this.width * 1.15;
   unit = clamp(Math.min(this.width / 1440, this.height / 900), 0.6, 1.5);
   home: Camera;
   camera: Camera;
@@ -32,7 +36,7 @@ export class Viewport {
     const available = small
       ? Math.max(48, this.height - (this.height < 800 ? 371 : 415) - margin)
       : this.height * 0.745;
-    let scale = Math.min((small ? this.width - 26 : this.width * 0.615) / width, available / height, 46);
+    let scale = Math.min((small ? this.width - 26 : this.width * 0.615) / width, available / height, MOST_PER_MM);
     const offset = margin + available / 2;
     // Wide lower edges must clear the lettering and the controls sewn beside them.
     const midX = (left + right) / 2,

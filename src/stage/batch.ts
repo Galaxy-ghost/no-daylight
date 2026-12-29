@@ -1,6 +1,6 @@
 import type { Camera } from "./camera.ts";
 import type { Graphics } from "./gl.ts";
-import { INK } from "./lettering.ts";
+import { INK, PALE } from "./lettering.ts";
 export class Batch {
   gl;
   capacity;
@@ -18,7 +18,7 @@ export class Batch {
     this.capacity = cap;
     this.count = 0;
     this.positions = new Float32Array(cap * 5);
-    this.attributes = new Float32Array(cap * 6);
+    this.attributes = new Float32Array(cap * 7);
     this.bytes = new Uint8Array(this.attributes.buffer);
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
@@ -41,9 +41,10 @@ export class Batch {
     this.attributeBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.attributeBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.attributes.byteLength, gl.DYNAMIC_DRAW);
-    at(3, 4, gl.UNSIGNED_BYTE, true, 24, 0);
-    at(4, 3, gl.FLOAT, false, 24, 4);
-    at(5, 2, gl.FLOAT, false, 24, 16);
+    at(3, 4, gl.UNSIGNED_BYTE, true, 28, 0);
+    at(4, 3, gl.FLOAT, false, 28, 4);
+    at(5, 2, gl.FLOAT, false, 28, 16);
+    at(6, 4, gl.UNSIGNED_BYTE, true, 28, 24);
     gl.bindVertexArray(null);
   }
   put(i: number, x0: number, y0: number, x1: number, y1: number, lift: number) {
@@ -55,13 +56,14 @@ export class Batch {
     d[o + 3] = y1;
     d[o + 4] = lift;
   }
-  look(i: number, rgb: number[], width: number, seed: number, mat: number, t0 = -9, t1 = 1e9) {
-    const o = i * 24;
+  /** `night` is the colour the thread takes once the cloth around it is dark. */
+  look(i: number, rgb: number[], night: number[], width: number, seed: number, mat: number, t0 = -9, t1 = 1e9) {
+    const o = i * 28;
     this.bytes[o] = rgb[0];
     this.bytes[o + 1] = rgb[1];
     this.bytes[o + 2] = rgb[2];
-    this.bytes[o + 3] = 255;
-    const f = i * 6;
+    this.bytes.set(night, o + 24);
+    const f = i * 7;
     this.attributes[f + 1] = width;
     this.attributes[f + 2] = seed;
     this.attributes[f + 3] = mat;
@@ -76,7 +78,7 @@ export class Batch {
   sendStat() {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.attributeBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.attributes, 0, this.count * 6);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.attributes, 0, this.count * 7);
   }
   dispose() {
     for (const buffer of [this.quad, this.positionBuffer, this.attributeBuffer]) this.gl.deleteBuffer(buffer);
@@ -101,6 +103,8 @@ export interface StitchRun {
   key: string;
   snap?: boolean | undefined;
   col?: string | undefined;
+  /** What the thread turns to in the dark. Left out, ink on the cloth turns pale and the rest stays. */
+  night?: string | undefined;
   satin?: boolean | undefined;
   mat?: number;
   thread: number;
@@ -115,6 +119,7 @@ interface Run {
   seg: Float32Array;
   count: number;
   col: number[];
+  night: number[];
   width: number;
   mat: number;
   t0: number;
@@ -158,7 +163,8 @@ export class Sampler {
         hash,
         seg,
         count: n,
-        col: rgb(it.col || INK),
+        col: rgb(it.col ?? INK),
+        night: rgb(it.night ?? (it.col ? it.col : PALE)),
         width: it.thread / cam.scale,
         mat: it.mat ?? (it.satin ? 0 : 1),
         t0: still ? now - 1 : now + wait,
@@ -209,6 +215,7 @@ export class Sampler {
             B.look(
               i,
               r.col,
+              r.night,
               r.width,
               (k * 0.618) % 1,
               r.mat,

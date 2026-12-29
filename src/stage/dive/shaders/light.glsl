@@ -69,9 +69,9 @@ float fromBelow(vec3 p, vec3 n) {
 // The open room over the cloth, seen from between the threads: the dye's own glow.
 vec3 room(vec3 d) {
   float up = clamp(d.z, 0., 1.);
-  vec3 low = uDye * .62 + .012, high = uDye * .10 + .004;
+  vec3 low = uDye * .30 + .006, high = uDye * .05 + .002;
   float lamp = pow(max(dot(d, uKey), 0.), 5.);
-  return mix(low, high, pow(up, .55)) + (uDye * .5 + .05) * lamp * .5;
+  return mix(low, high, pow(up, .55)) + (uDye * .5 + .05) * lamp * .24;
 }
 
 // Distance goes to dyed air, and the air over an open gap is bright.

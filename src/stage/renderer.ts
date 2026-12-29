@@ -14,6 +14,12 @@ export interface Patch {
   on?: boolean;
   id?: string;
 }
+export interface Dye {
+  dye: string;
+  /** The same cloth with the room dark. */
+  deep: string;
+  pucker: number[];
+}
 export interface Scene {
   viewport: Viewport;
   art: Embroidery;
@@ -27,7 +33,7 @@ export interface Scene {
   dip: Dip | null;
   cloth: number;
   patches: Patch[];
-  dyes: { dye: string; pucker: number[] }[];
+  dyes: Dye[];
   hot: string;
   flood: number;
   activeGap?: { x: number; y: number };
@@ -35,8 +41,15 @@ export interface Scene {
   tug: number[];
   key: number[];
   sun: number[];
+  /** How far the dark has run out from the thread, 0 to 1, and how far there is to run in millimetres. */
   night: number;
+  nightReach: number;
+  /** Where day has come back to, over how wide a band, and how much dark it leaves behind. */
+  dawn: { x: number; width: number; left: number };
   exposure: number;
+  spill: number;
+  /** How bright the window looks through an opening. */
+  glow: number;
 }
 export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
   const { CLOTH_VS, CLOTH_FS, THREAD_VS, THREAD_FS, PATCH_VS, PATCH_FS, QUAD_VS, DOWN_FS, UP_FS, FINAL_FS } = shaders;
@@ -151,7 +164,11 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
       key,
       sun,
       night,
+      nightReach,
+      dawn,
       exposure,
+      spill,
+      glow,
     } = scene;
     const { width: W, height: H, camera: cam, screenX: sx, screenY: sy } = viewport;
     const { design, grid } = art;
@@ -161,7 +178,7 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.SCISSOR_TEST);
     gl.blendEquation(gl.FUNC_ADD);
-    function common(p: typeof prog.cloth) {
+    function common(p: typeof prog.cloth, quiet: number) {
       const u = p.u;
       gl.useProgram(p.p);
       gl.uniform2f(u.uView, W, H);
@@ -170,7 +187,9 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
       gl.uniform1f(u.uPull, pull);
       gl.uniform1f(u.uUni, Number(record !== null));
       gl.uniform1f(u.uDpr, DPR);
-      gl.uniform1f(u.uRoom, 1 - 0.45 * night);
+      gl.uniform2f(u.uDusk, night, nightReach);
+      gl.uniform3f(u.uDawn, dawn.x, dawn.width, dawn.left);
+      gl.uniform1f(u.uQuiet, quiet);
       gl.uniform4f(u.uTail, design.x[design.tail], design.y[design.tail], design.reach, PULL_WIDTH);
       gl.uniform4f(u.uSimMap, sheet.margin, sheet.cell, sheet.nx, sheet.ny);
       gl.uniform1i(u.uSim, 0);
@@ -193,7 +212,7 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
     gl.disable(gl.BLEND);
     let p = prog.cloth,
       u = p.u;
-    common(p);
+    common(p, 0);
     G.bind(2, dip ? art.prior : art.texture);
     G.bind(3, art.texture);
     gl.uniform1i(u.uGapA, 2);
@@ -201,13 +220,15 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
     gl.uniform4fv(u.uGapRectA, [grid.x, grid.y, grid.w / grid.r, grid.h / grid.r]);
     gl.uniform3fv(u.uDyeA, lin(dyes[from].dye));
     gl.uniform3fv(u.uDyeB, lin(dyes[cloth].dye));
+    gl.uniform3fv(u.uDeepA, lin(dyes[from].deep));
+    gl.uniform3fv(u.uDeepB, lin(dyes[cloth].deep));
     gl.uniform1i(u.uTypeA, from);
     gl.uniform1i(u.uTypeB, cloth);
     gl.uniform4f(u.uDip, dip?.origin[0] ?? 0, dip?.origin[1] ?? 0, dip?.radius ?? 1e4, 5);
     gl.uniform1f(u.uMendX, seamX(design.box, mend));
     gl.uniform1f(u.uMendW, SEAM_WIDTH);
-    gl.uniform1f(u.uGapGain, 1);
-    gl.uniform1f(u.uSunI, 0.88 + 0.26 * night);
+    gl.uniform1f(u.uGapGain, glow);
+    gl.uniform1f(u.uSunI, 0.88);
     gl.bindVertexArray(gridVao);
     gl.drawElements(gl.TRIANGLES, gridN, gl.UNSIGNED_INT, 0);
     gl.enable(gl.BLEND);
@@ -222,7 +243,7 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
         if (x1 < 0 || y1 < 0 || x0 > W || y0 > H) continue;
         const p = prog.patch,
           u = p.u;
-        common(p);
+        common(p, kind ? 0.2 : 0.4);
         gl.uniform4f(u.uBox, x0, y0, x1, y1);
         gl.uniform2f(u.uPad, 26, 26);
         gl.uniform3fv(u.uDye, lin(q.dye));
@@ -236,14 +257,13 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
       }
     };
     patch(0);
-    common(prog.thread);
+    common(prog.thread, 0.62);
     art.batch.draw();
-    gl.uniform1f(prog.thread.u.uRoom, 1);
-    sampler.batch.draw();
+    gl.uniform1f(prog.thread.u.uQuiet, 0.12);
     misc.draw();
+    sampler.batch.draw();
     patch(1);
-    common(prog.thread);
-    gl.uniform1f(prog.thread.u.uRoom, 1);
+    common(prog.thread, 0.12);
     sampler.top.draw();
     gl.disable(gl.BLEND);
     p = prog.down;
@@ -288,6 +308,7 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
     const origin = scene.activeGap;
     if (flood && origin) gl.uniform2f(p.u.uOrigin, sx(origin.x) / W, 1 - sy(origin.y) / H);
     gl.uniform1f(p.u.uExposure, exposure);
+    gl.uniform1f(p.u.uSpill, spill);
     (
       [
         ["uC0", fbo.t[0]],

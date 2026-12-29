@@ -61,6 +61,6 @@ export function aim(vantage: Vantage, lowest: Float32Array, frame: DiveFrame): C
   unview[11] = 1 / shift;
   unview[15] = -depth / shift;
 
-  const flood = Math.max(1 - ease(frame.arrival / 0.8), ease((closing - 0.68) / 0.32));
+  const flood = Math.max(1 - clamp(frame.arrival / 0.5), ease((closing - 0.8) / 0.2));
   return { eye, view, unview, flood };
 }

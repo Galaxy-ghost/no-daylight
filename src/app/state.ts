@@ -1,11 +1,11 @@
 import type { Cloth, Gap, Loom, Mend, Prediction } from "../cloth/index.ts";
 import type { OpenedFile } from "../formats/index.ts";
 import { Batch, rgb, Sampler } from "../stage/batch.ts";
-import { type Point, Viewport } from "../stage/camera.ts";
+import { type Camera, type Point, Viewport } from "../stage/camera.ts";
 import type { Dive } from "../stage/dive/index.ts";
 import { type Dip, Embroidery, localMend, localPull, seamX } from "../stage/geometry.ts";
 import type { Graphics } from "../stage/gl.ts";
-import { type Patch, renderer, type Scene } from "../stage/renderer.ts";
+import { type Dye, type Patch, renderer, type Scene } from "../stage/renderer.ts";
 import { Rope, Sheet } from "../stage/sheet.ts";
 import { language, WORDS } from "./words.ts";
 
@@ -37,27 +37,39 @@ export type Depth = {
   phase: "enter" | "inside" | "close" | "leave";
   time: number;
   look: { x: number; y: number };
+  /** Where the eye was over the cloth, to come back to. */
+  above: Camera;
 };
-export const scraps = [
-  { dye: "#c9e000", pucker: [0.34, 0.16, 0.1] },
-  { dye: "#00c7b1", pucker: [0.42, 0.3, 0.12] },
-  { dye: "#ff9412", pucker: [0.62, 0.16, 0.18] },
-  { dye: "#ff3b86", pucker: [0.6, 0.46, 0.14] },
+export const scraps: Dye[] = [
+  { dye: "#c9e000", deep: "#4c5e00", pucker: [0.34, 0.16, 0.1] },
+  { dye: "#00c7b1", deep: "#005a5e", pucker: [0.42, 0.3, 0.12] },
+  { dye: "#ff9412", deep: "#9c3204", pucker: [0.62, 0.16, 0.18] },
+  { dye: "#ff3b86", deep: "#8a0a50", pucker: [0.6, 0.46, 0.14] },
 ];
-export function dyeFor(source: Source) {
-  const palette = source.design.threads.map((thread) => rgb(thread.hex));
-  const distance = (hex: string) => {
-    const [red, green, blue] = rgb(hex);
-    return palette.reduce(
-      (nearest, [r, g, b]) => Math.min(nearest, Math.hypot(red - r, green - g, blue - b)),
-      Infinity,
-    );
+/** Dyes to change to when the threads would vanish against a cloth's own. */
+const spares = [
+  { dye: "#ec69ce", deep: "#6f1a72" },
+  { dye: "#18d7e1", deep: "#045872" },
+  { dye: "#ffa64d", deep: "#963c08" },
+  { dye: "#b7f346", deep: "#3c6404" },
+  { dye: "#85b4ff", deep: "#24408f" },
+];
+export function dyeFor(source: Source): Dye[] {
+  const apart = (one: string, other: string) => {
+    const [a, b] = [rgb(one), rgb(other)];
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   };
-  return scraps.map((scrap) => {
-    if (distance(scrap.dye) > 58) return scrap;
-    const choices = [scrap.dye, "#ec69ce", "#18d7e1", "#ffa64d", "#b7f346", "#85b4ff"];
-    return { ...scrap, dye: choices.sort((a, b) => distance(b) - distance(a))[0] };
+  const fromThreads = (dye: string) => Math.min(...source.design.threads.map(({ hex }) => apart(dye, hex)));
+  const dyes = [...scraps];
+  dyes.forEach((scrap, i) => {
+    if (fromThreads(scrap.dye) > 58) return;
+    // A spare has to stand off from the threads first, and then from the other cloths.
+    const others = dyes.filter((_, j) => j !== i);
+    const room = (dye: string) => Math.min(fromThreads(dye), ...others.map((other) => 1.4 * apart(dye, other.dye)));
+    const [{ dye, deep }] = [scrap, ...spares].sort((one, two) => room(two.dye) - room(one.dye));
+    dyes[i] = { ...scrap, dye, deep };
   });
+  return dyes;
 }
 export class State implements Scene {
   source;
@@ -100,7 +112,8 @@ export class State implements Scene {
   note = "";
   clearAt = 0;
   armed = false;
-  inviteAt = Infinity;
+  /** When the needle began to wait for a hand. */
+  waitingSince = Infinity;
   hot = "";
   now = 0;
   countAt = 0;
@@ -118,7 +131,14 @@ export class State implements Scene {
   key = [-0.42, -0.5, 0.76];
   sun = [0, 0];
   night = 0;
+  nightReach = 1;
+  adapted = 0;
+  dawn = { x: 0, width: 1, left: 0 };
+  checked = 0;
+  looking = false;
   exposure = 1;
+  spill = 0;
+  glow = 1;
   holding = false;
   lift = 0;
   sheet = new Sheet();
@@ -153,6 +173,10 @@ export class State implements Scene {
   get canDive() {
     return !!this.dive && !!this.activeGap && this.activeGap.width >= 0.3 && !this.mended && !this.pending;
   }
+  /** The needle tugs at its own thread until someone takes it. That opens nothing worth counting. */
+  get beckoning() {
+    return !this.armed && this.want === 0;
+  }
   get sewn() {
     return this.want > 0.5 || this.pull > 0.5;
   }
@@ -161,7 +185,7 @@ export class State implements Scene {
   }
   get gaps() {
     const before = this.prediction?.gaps ?? [];
-    if (this.pull === 0) return [];
+    if (this.pull === 0 || this.beckoning) return [];
     if (this.pull === 1 && this.mend === 0) return before;
     const after = this.result?.after.gaps ?? [];
     if (this.pull === 1 && this.mend === 1) return after;

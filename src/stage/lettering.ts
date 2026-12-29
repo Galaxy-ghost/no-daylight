@@ -1,18 +1,21 @@
 import source from "./glyphs.json?raw";
 
 const GLYPHS: Record<string, [number, number[][]]> = JSON.parse(source);
+GLYPHS["\u00a0"] = GLYPHS[" "];
 // ---------- sewing words and shapes ----------
 export const INK = "#11131f",
   CREAM = "#fff1cf",
   NAVY = "#1d2a4d",
-  SUN = "#ffd21f";
+  SUN = "#ffd21f",
+  PALE = "#ffe9d6";
 const glyph = (ch: string) => GLYPHS[ch] || GLYPHS["?"];
 const isWide = (ch: string) => ch.charCodeAt(0) > 0x2e80;
 export const textWidth = (s: string, size: number, track: number) =>
   [...s].reduce((w, c) => w + (glyph(c)[0] * size) / 1000 + track * size, 0);
 export function wrap(s: string, size: number, max: number | undefined, track: number) {
   if (!max || textWidth(s, size, track) <= max) return [s];
-  const parts = [...s].some(isWide) ? [...s] : s.split(/(?<= )/),
+  // A measure stays whole: a hard space holds the number to its unit.
+  const parts = [...s].some(isWide) ? s.match(/[\d.]+\u00a0[^\s，。]+|./gu)! : s.split(/(?<= )/),
     out = [""];
   for (const p of parts) {
     const cur = out[out.length - 1];
