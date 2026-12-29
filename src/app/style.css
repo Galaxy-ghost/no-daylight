@@ -132,19 +132,73 @@ label:focus-within:has(:focus-visible),
   font: 600 18px / 1.4 system-ui;
   margin: 6px;
 }
+
 @media (forced-colors: active) {
   [data-seat] {
     font: 16px / 1.2 system-ui !important;
+    display: grid;
+    align-content: center;
     overflow: visible;
   }
-  .rail input,
-  label input {
-    opacity: 1;
-  }
-  .rail {
+  [data-seat].rail:not([hidden]) {
+    display: block;
     background: transparent;
+  }
+  .rail input {
+    opacity: 1;
+    pointer-events: auto;
   }
   #seamBox input {
     height: 32px;
+  }
+  label[data-seat] {
+    text-align: center;
+  }
+  label:has(:checked) {
+    border: 4px double Highlight;
+  }
+  button[data-seat] {
+    justify-content: center;
+    text-align: center;
+  }
+  #title,
+  #matchT {
+    font-weight: 700 !important;
+    font-size: 30px !important;
+  }
+  [data-seat].live-only {
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  #tag,
+  #honest,
+  #status,
+  #widest,
+  #full,
+  #moved,
+  #matchP {
+    height: auto !important;
+  }
+  @media (max-width: 819px) {
+    #honest {
+      bottom: 1px;
+      top: auto !important;
+      width: calc(100% - 40px) !important;
+    }
+    #tag {
+      width: calc(100% - 40px) !important;
+    }
+    #match {
+      width: calc(100% - 240px) !important;
+      left: 230px !important;
+    }
+    #watch {
+      width: 100px !important;
+    }
+    #lang {
+      width: 70px !important;
+      right: 10px !important;
+      left: auto !important;
+    }
   }
 }

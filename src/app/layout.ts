@@ -36,6 +36,7 @@ function sewing(S: State) {
   const seat = (id: string, x: number, y: number, w: number, h: number, label?: string) => {
     const e = element(id);
     used.add(id);
+    e.classList.toggle("live-only", w <= 1 || h <= 1);
     Object.assign(e.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
     if (label !== undefined) {
       const l = e.querySelector("span") || e;
@@ -216,10 +217,14 @@ export function layout(S: State, quick: boolean) {
   S.dyes.forEach((_, i) => {
     input(`c${i}`).checked = i === (S.pending?.kind === "predict" ? S.pending.cloth : S.cloth);
     element(`lc${i}`).title = S.text.full[i];
+    input(`c${i}`).setAttribute("aria-label", S.text.full[i]);
   });
   element("cloths").setAttribute("aria-label", S.text.clothLabel);
   element("before").setAttribute("aria-pressed", String(S.wantMend < 0.5));
   element("after").setAttribute("aria-pressed", String(S.wantMend > 0.5));
   S.sampler.set(view, items, target, width, height, S.now, quick);
+  element("mend").toggleAttribute("disabled", !!S.pending);
+  element("closeGap").toggleAttribute("disabled", !!S.pending);
+
   S.dirty = false;
 }

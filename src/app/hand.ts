@@ -13,7 +13,7 @@ export function gestures(S: State, canvas: HTMLCanvasElement, signal: AbortSigna
       ((x - e.x0) * (e.x1 - e.x0) + (y - e.y0) * (e.y1 - e.y0)) / ((e.x1 - e.x0) ** 2 + (e.y1 - e.y0) ** 2 || 1),
     );
     if (Math.hypot(x - mix(e.x0, e.x1, t), y - mix(e.y0, e.y1, t)) < 30) return true;
-    for (let i = 6; i < rope.n; i++) if (Math.hypot(rope.x[i] - x, rope.y[i] - y) < 18) return true;
+    for (let i = 6; i < rope.count; i++) if (Math.hypot(rope.x[i] - x, rope.y[i] - y) < 18) return true;
     return false;
   };
   const nearSeam = (x: number, y: number) =>

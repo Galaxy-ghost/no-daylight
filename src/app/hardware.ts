@@ -72,7 +72,7 @@ export function hardware(S: State, dt: number, dp: number) {
     inkC = rgb(INK);
   if (S.view !== "match") {
     let run = -S.pull * 240;
-    for (let i = 0; i < rope.n - 1; i++) {
+    for (let i = 0; i < rope.count - 1; i++) {
       const a = w(rope.x[i], rope.y[i]),
         b = w(rope.x[i + 1], rope.y[i + 1]),
         up = Math.min(1, i / 5) * 0.55;
@@ -80,7 +80,7 @@ export function hardware(S: State, dt: number, dp: number) {
       B.look(n++, inkC, tw, run, 2);
       run += Math.hypot(rope.x[i + 1] - rope.x[i], rope.y[i + 1] - rope.y[i]);
     }
-    const k = rope.n - 1;
+    const k = rope.count - 1;
     const vx = rope.x[k] - rope.x[k - 3],
       vy = rope.y[k] - rope.y[k - 3];
     const vl = Math.hypot(vx, vy) || 1,
@@ -158,7 +158,7 @@ export function hardware(S: State, dt: number, dp: number) {
       B.look(n++, q > 0 ? [255, 210, 31] : [255, 255, 255], 19 / s, 0.1, 4);
     }
   }
-  B.n = n;
+  B.count = n;
   B.sendDyn();
   B.sendStat();
   sampler.send(now);

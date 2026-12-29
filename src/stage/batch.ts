@@ -3,23 +3,23 @@ import type { Graphics } from "./gl.ts";
 import { INK } from "./lettering.ts";
 export class Batch {
   gl;
-  cap;
-  n;
-  dyn;
-  f;
-  b;
+  capacity;
+  count;
+  positions;
+  attributes;
+  bytes;
   vao;
-  db;
-  sb;
+  positionBuffer;
+  attributeBuffer;
   quad;
   constructor(G: Graphics, cap: number) {
     const { gl } = G;
     this.gl = gl;
-    this.cap = cap;
-    this.n = 0;
-    this.dyn = new Float32Array(cap * 5);
-    this.f = new Float32Array(cap * 6);
-    this.b = new Uint8Array(this.f.buffer);
+    this.capacity = cap;
+    this.count = 0;
+    this.positions = new Float32Array(cap * 5);
+    this.attributes = new Float32Array(cap * 6);
+    this.bytes = new Uint8Array(this.attributes.buffer);
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     const q = gl.createBuffer();
@@ -33,21 +33,21 @@ export class Batch {
       gl.vertexAttribPointer(l, n, t, norm, st, off);
       gl.vertexAttribDivisor(l, 1);
     };
-    this.db = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.db);
-    gl.bufferData(gl.ARRAY_BUFFER, this.dyn.byteLength, gl.DYNAMIC_DRAW);
+    this.positionBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.positions.byteLength, gl.DYNAMIC_DRAW);
     at(1, 4, gl.FLOAT, false, 20, 0);
     at(2, 1, gl.FLOAT, false, 20, 16);
-    this.sb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.sb);
-    gl.bufferData(gl.ARRAY_BUFFER, this.f.byteLength, gl.DYNAMIC_DRAW);
+    this.attributeBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.attributeBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.attributes.byteLength, gl.DYNAMIC_DRAW);
     at(3, 4, gl.UNSIGNED_BYTE, true, 24, 0);
     at(4, 3, gl.FLOAT, false, 24, 4);
     at(5, 2, gl.FLOAT, false, 24, 16);
     gl.bindVertexArray(null);
   }
   put(i: number, x0: number, y0: number, x1: number, y1: number, lift: number) {
-    const d = this.dyn,
+    const d = this.positions,
       o = i * 5;
     d[o] = x0;
     d[o + 1] = y0;
@@ -57,32 +57,33 @@ export class Batch {
   }
   look(i: number, rgb: number[], width: number, seed: number, mat: number, t0 = -9, t1 = 1e9) {
     const o = i * 24;
-    this.b[o] = rgb[0];
-    this.b[o + 1] = rgb[1];
-    this.b[o + 2] = rgb[2];
-    this.b[o + 3] = 255;
+    this.bytes[o] = rgb[0];
+    this.bytes[o + 1] = rgb[1];
+    this.bytes[o + 2] = rgb[2];
+    this.bytes[o + 3] = 255;
     const f = i * 6;
-    this.f[f + 1] = width;
-    this.f[f + 2] = seed;
-    this.f[f + 3] = mat;
-    this.f[f + 4] = t0;
-    this.f[f + 5] = t1;
+    this.attributes[f + 1] = width;
+    this.attributes[f + 2] = seed;
+    this.attributes[f + 3] = mat;
+    this.attributes[f + 4] = t0;
+    this.attributes[f + 5] = t1;
   }
   sendDyn() {
     const { gl } = this;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.db);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.dyn, 0, this.n * 5);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.positions, 0, this.count * 5);
   }
   sendStat() {
     const { gl } = this;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.sb);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.f, 0, this.n * 6);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.attributeBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.attributes, 0, this.count * 6);
   }
   dispose() {
-    for (const buffer of [this.quad, this.db, this.sb]) this.gl.deleteBuffer(buffer);
+    for (const buffer of [this.quad, this.positionBuffer, this.attributeBuffer]) this.gl.deleteBuffer(buffer);
     this.gl.deleteVertexArray(this.vao);
   }
-  draw(n = this.n) {
+  draw() {
+    const n = this.count;
     if (n < 1) return;
     this.gl.bindVertexArray(this.vao);
     this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, n);
@@ -112,9 +113,9 @@ interface Run {
   key: string;
   hash: string;
   seg: Float32Array;
-  n: number;
+  count: number;
   col: number[];
-  w: number;
+  width: number;
   mat: number;
   t0: number;
   dur: number;
@@ -156,9 +157,9 @@ export class Sampler {
         key,
         hash,
         seg,
-        n,
+        count: n,
         col: rgb(it.col || INK),
-        w: it.thread / cam.scale,
+        width: it.thread / cam.scale,
         mat: it.mat ?? (it.satin ? 0 : 1),
         t0: still ? now - 1 : now + wait,
         dur,
@@ -200,22 +201,22 @@ export class Sampler {
       let i = 0;
       for (const r of [...this.old, ...this.runs.values()])
         if (r.key.startsWith("home:") === (B === this.batch))
-          for (let k = 0; k < r.n && i < B.cap; k++, i++) {
+          for (let k = 0; k < r.count && i < B.capacity; k++, i++) {
             const s = r.seg,
               o = k * 4,
-              f = r.n > 1 ? k / (r.n - 1) : 0;
+              f = r.count > 1 ? k / (r.count - 1) : 0;
             B.put(i, s[o], s[o + 1], s[o + 2], s[o + 3], 0);
             B.look(
               i,
               r.col,
-              r.w,
+              r.width,
               (k * 0.618) % 1,
               r.mat,
               r.t0 + f * r.dur,
               r.end < 1e8 ? r.end + (1 - f) * r.udur : 1e9,
             );
           }
-      B.n = i;
+      B.count = i;
       B.sendDyn();
       B.sendStat();
     }

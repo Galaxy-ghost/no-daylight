@@ -113,14 +113,14 @@ export class Sheet {
 
 // ---------- the pulled thread ----------
 export class Rope {
-  n;
+  count;
   x;
   y;
   px;
   py;
   ready;
   constructor(n: number) {
-    this.n = n;
+    this.count = n;
     this.x = new Float32Array(n);
     this.y = new Float32Array(n);
     this.px = new Float32Array(n);
@@ -128,15 +128,15 @@ export class Rope {
     this.ready = false;
   }
   reset(ax: number, ay: number, bx: number, by: number) {
-    for (let i = 0; i < this.n; i++) {
-      const t = i / (this.n - 1);
+    for (let i = 0; i < this.count; i++) {
+      const t = i / (this.count - 1);
       this.x[i] = this.px[i] = ax + (bx - ax) * t;
       this.y[i] = this.py[i] = ay + (by - ay) * t + Math.sin(t * 3.14) * 30;
     }
     this.ready = true;
   }
   step(ax: number, ay: number, bx: number, by: number, len: number, weight: number, floor: number) {
-    const { n, x, y, px, py } = this,
+    const { count: n, x, y, px, py } = this,
       seg = len / (n - 1);
     for (let i = 1; i < n - 1; i++) {
       const vx = (x[i] - px[i]) * 0.93,

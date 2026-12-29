@@ -139,6 +139,7 @@ export async function takeFile(state: State, file: File) {
     if (state.reading !== reading) return;
     await predict(state, source, state.cloth, [0, 0], state.match);
   } catch (error) {
+    if (reading !== state.reading) return;
     notify(
       state,
       error instanceof OpenError && error.reason === "empty"

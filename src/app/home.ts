@@ -27,7 +27,7 @@ export function homeLayout(S: State, kit: Sewing) {
       const big = 122 * u,
         x = 44 * u,
         yb = H - 122 * u,
-        showNo = !gaps.length;
+        showNo = !gaps.length && !(S.mend === 1 && S.result?.after.gaps.length);
       if (showNo) words("no", t.no, x, zh ? yb : yb - big * 0.98, big, { ...sat(big, zh ? 0.034 : 0.052), dur: 0.8 });
       else holes(t.no, x, zh ? yb : yb - big * 0.98, big, big * 0.036);
       words("day", t.day, zh ? x + big * 1.04 : x, yb, big, { ...sat(big, zh ? 0.034 : 0.052), dur: 1.3, delay: 0.15 });
@@ -68,7 +68,7 @@ export function homeLayout(S: State, kit: Sewing) {
       }
     } else {
       const x = 20,
-        showNo = !gaps.length,
+        showNo = !gaps.length && !(S.mend === 1 && S.result?.after.gaps.length),
         big = Math.min(60, W * 0.15),
         up = H < 800 ? 44 : 0;
       const nw = textWidth(t.no + (zh ? "" : " "), big, 0.02);
@@ -79,7 +79,7 @@ export function homeLayout(S: State, kit: Sewing) {
       link("lang", t.lang, W - 18, 56, zh ? 18 : 20, { align: "right", pad: 7 });
       words("tag", t.tag, x, 102, 19, { id: "tag", pad: 0, max: W - 36, lh: 25, delay: 0.3 });
       const base = H - (up ? 371 : 415);
-      if (up || (S.mended && !S.firstMend)) seat("status", x, base + 20, W * 0.5, 20, status);
+      if (up || (S.mended && !S.firstMend)) seat("status", 0, 0, 1, 1, status);
       else words("status", status, x, base + (up ? 24 : 44), 19, { id: "status", pad: 0, max: W * 0.52, lh: 25 });
       S.track = { x0: W - 112, y0: base + 62, x1: W - 62, y1: H - 262 };
       if (sew) sewCluster(x, base + 90 - up / 2, 20);
@@ -142,7 +142,7 @@ export function homeLayout(S: State, kit: Sewing) {
     return cx;
   }
   function cluster(x: number, y: number, size: number, ls: number, bw: number, bh: number, bs: number) {
-    const n = gaps.length;
+    const n = S.mend === 1 && S.result ? S.result.after.gaps.length : gaps.length;
     if (S.mended && n && S.mend === 1 && !small) y -= 68;
     size = Math.min(size, (small ? W * 0.56 : 320 * u) / (textWidth(String(n), 1, 0.02) + 0.86));
 

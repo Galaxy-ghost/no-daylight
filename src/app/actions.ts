@@ -16,7 +16,7 @@ export function actions(state: State, signal: AbortSignal) {
     button.addEventListener(
       "click",
       () => {
-        state.armed = true;
+        if (id !== "lang") state.armed = true;
         fn();
       },
       { signal },

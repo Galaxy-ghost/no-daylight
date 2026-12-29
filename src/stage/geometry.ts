@@ -101,8 +101,8 @@ export class Embroidery {
     this.positions = new Float32Array(source.x.length * 3);
     this.visible = stitches.length;
     const batch = new Batch(graphics, this.visible);
-    batch.n = this.visible;
-    for (let i = 0; i < batch.n; i++) batch.look(i, colours[i], THREAD_MM, (i * 0.618) % 1, 0);
+    batch.count = this.visible;
+    for (let i = 0; i < batch.count; i++) batch.look(i, colours[i], THREAD_MM, (i * 0.618) % 1, 0);
     batch.sendStat();
     this.batch = batch;
     const { data, w, h, rect } = puckerField(design);
@@ -166,7 +166,7 @@ export class Embroidery {
         dx = mix(dip.previous.dx[i], dx, share);
         dy = mix(dip.previous.dy[i], dy, share);
       }
-      const amount = localPull(design, pull, x[i], y[i]);
+      const amount = record === null ? localPull(design, pull, x[i], y[i]) : 0;
       let px = x[i] + dx * amount,
         py = y[i] + dy * amount;
       let repaired = 0;
@@ -196,7 +196,7 @@ export class Embroidery {
       );
     }
     this.visible = visible;
-    batch.n = visible;
+    batch.count = visible;
     batch.sendDyn();
   }
 }
