@@ -1,0 +1,223 @@
+import type { Camera } from "./camera.ts";
+import type { Graphics } from "./gl.ts";
+import { INK } from "./lettering.ts";
+export class Batch {
+  gl;
+  cap;
+  n;
+  dyn;
+  f;
+  b;
+  vao;
+  db;
+  sb;
+  quad;
+  constructor(G: Graphics, cap: number) {
+    const { gl } = G;
+    this.gl = gl;
+    this.cap = cap;
+    this.n = 0;
+    this.dyn = new Float32Array(cap * 5);
+    this.f = new Float32Array(cap * 6);
+    this.b = new Uint8Array(this.f.buffer);
+    this.vao = gl.createVertexArray();
+    gl.bindVertexArray(this.vao);
+    const q = gl.createBuffer();
+    this.quad = q;
+    gl.bindBuffer(gl.ARRAY_BUFFER, q);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const at = (l: number, n: number, t: number, norm: boolean, st: number, off: number) => {
+      gl.enableVertexAttribArray(l);
+      gl.vertexAttribPointer(l, n, t, norm, st, off);
+      gl.vertexAttribDivisor(l, 1);
+    };
+    this.db = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.db);
+    gl.bufferData(gl.ARRAY_BUFFER, this.dyn.byteLength, gl.DYNAMIC_DRAW);
+    at(1, 4, gl.FLOAT, false, 20, 0);
+    at(2, 1, gl.FLOAT, false, 20, 16);
+    this.sb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.sb);
+    gl.bufferData(gl.ARRAY_BUFFER, this.f.byteLength, gl.DYNAMIC_DRAW);
+    at(3, 4, gl.UNSIGNED_BYTE, true, 24, 0);
+    at(4, 3, gl.FLOAT, false, 24, 4);
+    at(5, 2, gl.FLOAT, false, 24, 16);
+    gl.bindVertexArray(null);
+  }
+  put(i: number, x0: number, y0: number, x1: number, y1: number, lift: number) {
+    const d = this.dyn,
+      o = i * 5;
+    d[o] = x0;
+    d[o + 1] = y0;
+    d[o + 2] = x1;
+    d[o + 3] = y1;
+    d[o + 4] = lift;
+  }
+  look(i: number, rgb: number[], width: number, seed: number, mat: number, t0 = -9, t1 = 1e9) {
+    const o = i * 24;
+    this.b[o] = rgb[0];
+    this.b[o + 1] = rgb[1];
+    this.b[o + 2] = rgb[2];
+    this.b[o + 3] = 255;
+    const f = i * 6;
+    this.f[f + 1] = width;
+    this.f[f + 2] = seed;
+    this.f[f + 3] = mat;
+    this.f[f + 4] = t0;
+    this.f[f + 5] = t1;
+  }
+  sendDyn() {
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.db);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.dyn, 0, this.n * 5);
+  }
+  sendStat() {
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.sb);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.f, 0, this.n * 6);
+  }
+  dispose() {
+    for (const buffer of [this.quad, this.db, this.sb]) this.gl.deleteBuffer(buffer);
+    this.gl.deleteVertexArray(this.vao);
+  }
+  draw(n = this.n) {
+    if (n < 1) return;
+    this.gl.bindVertexArray(this.vao);
+    this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, n);
+  }
+}
+export const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+export const lin = (h: string) =>
+  rgb(h).map((v) => {
+    v /= 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+
+// everything sewn into the cloth besides the design. A change is unpicked and sewn again.
+export interface StitchRun {
+  key: string;
+  snap?: boolean | undefined;
+  col?: string | undefined;
+  satin?: boolean | undefined;
+  mat?: number;
+  thread: number;
+  delay?: number | undefined;
+  dur?: number | undefined;
+  hash: unknown[];
+  make: (out: number[]) => void;
+}
+interface Run {
+  key: string;
+  hash: string;
+  seg: Float32Array;
+  n: number;
+  col: number[];
+  w: number;
+  mat: number;
+  t0: number;
+  dur: number;
+  end: number;
+  udur: number;
+}
+export class Sampler {
+  batch;
+  top;
+  runs = new Map<string, Run>();
+  old: Run[] = [];
+  dirty = true;
+  calm = false;
+  constructor(G: Graphics) {
+    this.batch = new Batch(G, 34000);
+    this.top = new Batch(G, 16000);
+  }
+  set(view: string, items: StitchRun[], cam: Camera, W: number, H: number, now: number, quick: boolean) {
+    const keep = new Set();
+    for (const it of items) {
+      const key = `${view}:${it.key}`;
+      keep.add(key);
+      const hash = JSON.stringify([it.hash, cam.x.toFixed(2), cam.y.toFixed(2), cam.scale.toFixed(3), W, H]);
+      const had = this.runs.get(key);
+      if (had && had.hash === hash) continue;
+      const px: number[] = [];
+      it.make(px);
+      const seg = new Float32Array(px.length);
+      for (let i = 0; i < px.length; i += 2) {
+        seg[i] = (px[i] - W / 2) / cam.scale + cam.x;
+        seg[i + 1] = (px[i + 1] - H / 2) / cam.scale + cam.y;
+      }
+      const n = seg.length / 4,
+        still = quick || this.calm || (!!it.snap && !!had);
+      if (had) this.unpick(had, now, still || !!it.snap);
+      const wait = still ? 0 : (it.delay || 0) + (had ? 0.16 : 0),
+        dur = still ? 0 : (it.dur ?? Math.min(0.9, n * 0.0045));
+      this.runs.set(key, {
+        key,
+        hash,
+        seg,
+        n,
+        col: rgb(it.col || INK),
+        w: it.thread / cam.scale,
+        mat: it.mat ?? (it.satin ? 0 : 1),
+        t0: still ? now - 1 : now + wait,
+        dur,
+        end: 1e9,
+        udur: 0,
+      });
+      this.dirty = true;
+    }
+    for (const [k, r] of this.runs)
+      if (k.startsWith(`${view}:`) && !keep.has(k)) {
+        this.unpick(r, now, quick || this.calm);
+        this.runs.delete(k);
+      }
+  }
+  clear(view: string, now: number) {
+    for (const [k, r] of this.runs)
+      if (k.startsWith(`${view}:`)) {
+        this.unpick(r, now, true);
+        this.runs.delete(k);
+      }
+  }
+  unpick(r: Run, now: number, still: boolean) {
+    if (!still) {
+      r.end = now;
+      r.udur = Math.min(0.35, r.dur * 0.5 + 0.05);
+      this.old.push(r);
+    }
+    this.dirty = true;
+  }
+  send(now: number) {
+    const live = this.old.filter((r) => now < r.end + r.udur + 0.2);
+    if (live.length !== this.old.length) {
+      this.old = live;
+      this.dirty = true;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    for (const B of [this.batch, this.top]) {
+      let i = 0;
+      for (const r of [...this.old, ...this.runs.values()])
+        if (r.key.startsWith("home:") === (B === this.batch))
+          for (let k = 0; k < r.n && i < B.cap; k++, i++) {
+            const s = r.seg,
+              o = k * 4,
+              f = r.n > 1 ? k / (r.n - 1) : 0;
+            B.put(i, s[o], s[o + 1], s[o + 2], s[o + 3], 0);
+            B.look(
+              i,
+              r.col,
+              r.w,
+              (k * 0.618) % 1,
+              r.mat,
+              r.t0 + f * r.dur,
+              r.end < 1e8 ? r.end + (1 - f) * r.udur : 1e9,
+            );
+          }
+      B.n = i;
+      B.sendDyn();
+      B.sendStat();
+    }
+  }
+}
