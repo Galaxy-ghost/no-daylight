@@ -1,5 +1,6 @@
 import { Move } from "../design/design.ts";
 import type { Path } from "./anatomy.ts";
+import { surface } from "./cover.ts";
 import { gapCell, grid, paint } from "./gaps.ts";
 import type { Gap, Prediction } from "./index.ts";
 import type { Needles } from "./needles.ts";
@@ -27,13 +28,17 @@ export function registration(p: Path) {
     screen[k] = colours[i];
   });
   const thread = new Uint16Array(size);
-  function wrong(q: Path) {
+  function wrong(q: Path, mark?: (x: number, y: number) => void) {
     thread.fill(0);
     draw(q, (k, i) => {
       thread[k] = colours[i];
     });
     let count = 0;
-    for (let k = 0; k < size; k++) if (thread[k] && thread[k] !== screen[k]) count++;
+    for (let k = 0; k < size; k++)
+      if (thread[k] && thread[k] !== screen[k]) {
+        count++;
+        mark?.(box.left + ((k % box.columns) + 0.5) * gapCell, box.top + (Math.floor(k / box.columns) + 0.5) * gapCell);
+      }
     return count * gapCell * gapCell;
   }
 
@@ -134,6 +139,11 @@ export function registration(p: Path) {
     }
     return { advance, choose };
   }
-  return { wrong, sweep };
+  let fine: ReturnType<typeof surface> | undefined;
+  function contour() {
+    fine ??= surface(p);
+    return fine;
+  }
+  return { wrong, sweep, contour };
 }
 export type Registration = ReturnType<typeof registration>;

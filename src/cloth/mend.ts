@@ -1,15 +1,26 @@
 import type { Design } from "../design/design.ts";
 import { anatomy, type Path, path } from "./anatomy.ts";
-import { surface } from "./cover.ts";
 import { gapCell, gaps } from "./gaps.ts";
 import type { Cloth, Gap, Mend, Prediction } from "./index.ts";
+import { places } from "./places.ts";
 import { plan } from "./plan.ts";
 import { simulate } from "./predict.ts";
 import { landed, registration } from "./registration.ts";
 import type { Cache } from "./sheet.ts";
 
-function area(prediction: Prediction) {
-  return prediction.gaps.reduce((sum, gap) => sum + gap.area, 0);
+interface Coverage {
+  area: number;
+  count: number;
+  wrong: number;
+}
+
+function allowance(before: Coverage, after: Coverage) {
+  return 0.02 * (before.area - after.area) + 0.1 * Math.max(0, before.count - after.count) + 1e-8;
+}
+
+function loses(before: Coverage, after: Coverage, nominal: boolean) {
+  const closed = before.area - after.area;
+  return closed < (nominal ? 1e-8 : -1e-8) || after.wrong - before.wrong > allowance(before, after);
 }
 
 // A changed stitch angle can split or merge objects. Keep openings visible
@@ -59,7 +70,9 @@ function load(cloth: Cloth, factor: number) {
 export function mend(design: Design, cloth: Cloth, moments = 0, onProgress: (share: number) => void = () => {}): Mend {
   const p = path(design);
   const cache: Cache = new Map();
-  const progress = (round: number) => (f: number) => onProgress((round + f) / 6);
+  const attempts = 3;
+  const loads = 3;
+  const progress = (round: number) => (f: number) => onProgress((round + f) / (loads * (1 + attempts)));
   const before = simulate(p, cloth, moments, progress(0), 48, cache);
   function unchanged() {
     onProgress(1);
@@ -69,37 +82,53 @@ export function mend(design: Design, cloth: Cloth, moments = 0, onProgress: (sha
   const firm = load(cloth, 1.15);
   const strong = simulate(p, firm, 0, progress(1), 48);
   const drawing = registration(p);
-  let fine: ReturnType<typeof surface> | undefined;
   const soft = load(cloth, 0.85);
   const light = simulate(p, soft, 0, progress(2), 48);
-  const q = plan(p, light, before, strong, drawing);
-  const { moved, furthest } = changes(p, q);
-  if (!moved) return unchanged();
+  const zones = places(p, before);
+  const { q, reduce } = plan(p, light, before, strong, drawing, zones);
   const { object } = anatomy(p);
-  function safe(old: Prediction, now: Prediction) {
-    const sewn = landed(q, now);
-    includeOriginal(now.gaps, gaps(p, sewn, object));
-    const closed = area(old) - area(now);
-    if (closed < -1e-8) return false;
-    const count = Math.max(0, old.gaps.length - now.gaps.length);
-    const limit = 0.02 * closed + 0.1 * count + 1e-8;
-    const previous = landed(p, old);
-    const excess = drawing.wrong(sewn) - drawing.wrong(previous);
-    if (excess > limit) return false;
-    if (excess <= 0) return true;
-    // Resolve marginal colour increases on the finer contour grid as well.
-    fine ??= surface(p);
-    return fine.wrong(sewn) - fine.wrong(previous) <= limit;
+  const inputs = [before, light, strong];
+  const fabrics = [cloth, soft, firm];
+  function measure(path: Path, prediction: Prediction) {
+    const local = before.gaps.map(() => ({ area: 0, count: 0, wrong: 0 }));
+    const sewn = landed(path, prediction);
+    if (path !== p) includeOriginal(prediction.gaps, gaps(p, sewn, object));
+    for (const g of prediction.gaps) {
+      const place = local[zones.opening(g)];
+      place.area += g.area;
+      place.count++;
+    }
+    const wrong = drawing.wrong(sewn, (x, y) => local[zones.at(x, y)].wrong++);
+    for (const place of local) place.wrong *= gapCell * gapCell;
+    const area = prediction.gaps.reduce((sum, g) => sum + g.area, 0);
+    return { local, wrong, sewn, area, count: prediction.gaps.length };
   }
-  const after = simulate(q, cloth, moments, progress(3), 48, cache);
-  if (area(before) - area(after) < (moved * gapCell * gapCell) / 10 || !safe(before, after)) return unchanged();
-  const stretched = simulate(q, firm, 0, progress(4), 48);
-  // Guard against repeatedly extending the same rows. Even at the
-  // strongest pull the repair should close more than it leaves open
-  // and leave no more than was open at nominal pull.
-  if (!safe(strong, stretched) || area(stretched) > Math.min(area(before), area(strong) * 0.5) + 1e-8)
-    return unchanged();
+  const original = inputs.map((r) => measure(p, r));
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const { moved, furthest } = changes(p, q);
+    if (!moved) return unchanged();
+    const reject = new Set<number>();
+    const results = fabrics.map((fabric, j) => {
+      const step = progress((attempt + 1) * loads + j);
+      const prediction = simulate(q, fabric, j === 0 ? moments : 0, step, 48, j === 0 ? cache : undefined);
+      const current = measure(q, prediction);
+      for (const [i, was] of original[j].local.entries()) {
+        if (loses(was, current.local[i], j === 0)) reject.add(i);
+      }
+      return { prediction, current };
+    });
+    if (reduce(reject, attempt === 0)) continue;
 
-  if (!safe(light, simulate(q, soft, 0, progress(5), 48))) return unchanged();
-  return { x: new Float32Array(q.x), y: new Float32Array(q.y), after, moved, furthest };
+    // Check the whole design after the remaining stitches have pulled
+    // together. Raster rounding can hide a colour change on the coarser grid.
+    for (const [j, { current }] of results.entries()) {
+      const was = original[j];
+      if (loses(was, current, j === 0)) return unchanged();
+      const fine = drawing.contour();
+      if (fine.wrong(current.sewn) - fine.wrong(was.sewn) > allowance(was, current)) return unchanged();
+    }
+    onProgress(1);
+    return { x: new Float32Array(q.x), y: new Float32Array(q.y), after: results[0].prediction, moved, furthest };
+  }
+  return unchanged();
 }
