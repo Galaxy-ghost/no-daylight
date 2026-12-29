@@ -101,7 +101,7 @@ function survey(p: Path, box: Grid) {
   for (let i = 0; i < ink.length; i++) grown[i] = ~grown[i];
   const outside = grow(grown, box.columns / 32, 9, false);
   for (let i = 0; i < ink.length; i++) enclosed[i] = ~(ink[i] | outside[i]);
-  return { ink, enclosed };
+  return { ink, enclosed, outside };
 }
 
 function clusters(open: Uint32Array, columns: number, minCells: number) {
@@ -188,25 +188,19 @@ function borders(q: Path, object: Int32Array, cells: Float32Array) {
   return [...hits].filter(([, count]) => count >= 3).map(([id]) => id);
 }
 
-// The share of a gap with thread from two objects on opposite sides. An underlay that shows
-// past the frayed edge of its own fill has both on one side, and it is not a gap.
-function facing(q: Path, object: Int32Array, cells: Float32Array) {
-  let faced = 0,
-    seen = 0;
-  for (let j = 0; j < cells.length; j += 6) {
-    const sides = new Map<number, [number, number]>();
-    for (let i = 0; i < q.x.length; i++) {
-      const dx = q.x[i] - cells[j],
-        dy = q.y[i] - cells[j + 1];
-      if (q.move[i] !== Move.Sew || dx * dx + dy * dy > 1.44) continue;
-      const [x, y] = sides.get(object[i]) ?? [0, 0];
-      sides.set(object[i], [x + dx, y + dy]);
+// The share of a gap's rim that lies open to the cloth around the design.
+function mouth(group: number[], outside: Uint32Array, columns: number) {
+  const inside = new Set(group);
+  let rim = 0,
+    open = 0;
+  for (const cell of group)
+    for (const step of [1, -1, columns, -columns]) {
+      const k = cell + step;
+      if (inside.has(k)) continue;
+      rim++;
+      if (outside[k >>> 5] & (1 << (k & 31))) open++;
     }
-    const directions = [...sides.values()];
-    if (directions.some(([ax, ay]) => directions.some(([bx, by]) => ax * bx + ay * by < 0))) faced++;
-    seen++;
-  }
-  return faced / seen;
+  return open / rim;
 }
 
 export function gaps(p: Path, q: Path, object: Int32Array, minCells = 10, original?: Path): Opening[] {
@@ -229,11 +223,12 @@ export function gaps(p: Path, q: Path, object: Int32Array, minCells = 10, origin
       ink[i] |= first.ink[i];
     }
   }
-  const now = survey(q, box).enclosed;
+  const { enclosed: now, outside } = survey(q, box);
   for (let i = 0; i < now.length; i++) now[i] &= ~was[i];
   const out: Opening[] = [];
   for (const group of clusters(now, columns, minCells)) {
-    if (hairline(group, columns)) continue;
+    // A seam can run out to the edge. A frayed edge or a corner is open along much more of its rim.
+    if (hairline(group, columns) || mouth(group, outside, columns) > 0.1) continue;
     // Two parts that lean together can enclose cloth that was meant to show between them.
     const meant = group.filter((k) => !(ink[k >>> 5] & (1 << (k & 31)))).length;
     if (meant > group.length / 2) continue;
@@ -243,7 +238,7 @@ export function gaps(p: Path, q: Path, object: Int32Array, minCells = 10, origin
       cells[2 * i + 1] = top + (Math.floor(k / columns) + 0.5) * gapCell;
     }
     const objects = borders(q, object, cells);
-    if (objects.length < 2 || facing(q, object, cells) < 0.2) continue;
+    if (objects.length < 2) continue;
     const { at, width } = widest(group, columns);
     out.push({
       x: left + ((at % columns) + 0.5) * gapCell,
