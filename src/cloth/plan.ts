@@ -3,6 +3,7 @@ import { anatomy, Column, Fill, type Path } from "./anatomy.ts";
 import { surface } from "./cover.ts";
 import { type Needles, needles } from "./needles.ts";
 import type { simulate } from "./predict.ts";
+import { landed, type Registration } from "./registration.ts";
 import { alignment } from "./spacing.ts";
 
 type State = ReturnType<typeof simulate>;
@@ -63,11 +64,13 @@ function distance(p: Path, i: number, j: number) {
   return Math.hypot(p.x[i] - p.x[j], p.y[i] - p.y[j]);
 }
 
+const taper = 16;
+
 function ease(rail: Rail, p: Path) {
   const targets = rail.map((e) => e.amount);
   for (let j = 0; j < rail.length; j++) {
     const e = rail[j];
-    for (let k = Math.max(0, j - 16); k < Math.min(j + 17, rail.length); k++) {
+    for (let k = Math.max(0, j - taper); k < Math.min(j + taper + 1, rail.length); k++) {
       if (targets[k] <= 0) continue;
       const d = Math.max(Math.abs(j - k) * 0.35, distance(p, e.i, rail[k].i));
       const t = Math.max(0, Math.min(1, (3.5 - d) / 3));
@@ -214,8 +217,8 @@ export function seams(p: Path, style: Int8Array) {
   return [...fill, ...satin];
 }
 
-export function plan(p: Path, r: State, strong: State) {
-  const { object, style } = anatomy(p);
+function bordered(p: Path, r: State, strong: State, registration: Registration, edges: Map<number, End>) {
+  const { style, object } = anatomy(p);
   const align = alignment(p, strong, style);
   const { owner, inspect } = surface(p);
   // Small openings that exist only at the stronger pull need no extra border width.
@@ -241,9 +244,81 @@ export function plan(p: Path, r: State, strong: State) {
     }
     align(work);
     const bad = inspect(work.q);
-    if (!bad.size) return work.q;
-    // Rebuild both tapers around any stitch needed to preserve the original cover.
-    for (const k of bad) blocked[k]++;
+    if (bad.size) {
+      // Rebuild both tapers around any stitch needed to preserve the original cover.
+      for (const k of bad) blocked[k]++;
+      continue;
+    }
+    const original = { ...work.q, x: work.q.x.slice(), y: work.q.y.slice() };
+    const touching = new Set(r.gaps.flatMap((g) => g.objects));
+    // A continuous border can drift off its fill even away from the slit.
+    // Bring the exposed undercolour back under the same column.
+    const { advance, choose } = registration.sweep(work, r, [...r.gaps, ...strong.gaps], 20, 1.5);
+    for (let i = 1; i < p.x.length - 1; i++) {
+      if (advance(i) || work.fixed[i] || !touching.has(object[i]) || p.x[i] !== work.q.x[i] || p.y[i] !== work.q.y[i])
+        continue;
+      const e = edges.get(i);
+      if (e?.satin) choose(i, 0.2, e, true);
+    }
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const exposed = inspect(work.q);
+      if (!exposed.size) return work.q;
+      for (const i of exposed) work.place(i, original.x[i], original.y[i]);
+    }
+    return original;
   }
   return p;
+}
+
+export function plan(p: Path, light: State, r: State, strong: State, registration: Registration) {
+  const { object, style } = anatomy(p);
+  const rails = seams(p, style);
+  const ends = new Map(rails.flat().map((e) => [e.i, e]));
+  // A continuous satin edge has room to ease both sides of the repair.
+  // Short, broken outlines need the same two-sided search as running stitches.
+  const columns = new Set(
+    rails
+      .filter((rail) => rail[0]?.satin && rail.length >= 2 * taper)
+      .flat()
+      .map((e) => object[e.i]),
+  );
+  if (r.gaps.every((g) => g.objects.some((id) => columns.has(id)))) return bordered(p, r, strong, registration, ends);
+
+  const work = needles(p),
+    { q } = work;
+  // On the second sweep both neighbours already have a proposed landing.
+  for (let pass = 0; pass < 2; pass++) {
+    // Where the first sweep would show through at low pull, recheck
+    // the contour there and give the visible colour twice the weight.
+    const exposed = pass > 0 && registration.wrong(landed(q, light)) > registration.wrong(landed(p, light));
+    const { advance, choose } = exposed
+      ? registration.sweep(work, light, light.gaps, 24, 3)
+      : registration.sweep(work, r, r.gaps, 15, 1.5);
+    for (let i = 1; i < p.x.length - 1; i++) {
+      const e = ends.get(i);
+      const column = e?.satin || style[i] === Column || style[i + 1] === Column;
+      const fill = style[i] === Fill || style[i + 1] === Fill;
+      const limit = column ? 0.5 : fill ? 0.8 : 0.3;
+      if (e) e.limit = work.fixed[i] ? 0 : limit;
+      if (advance(i) && !work.fixed[i]) choose(i, limit, e, false);
+    }
+    for (const rail of rails) {
+      for (const e of rail) {
+        const x = q.x[e.i] - p.x[e.i],
+          y = q.y[e.i] - p.y[e.i];
+        e.amount = Math.hypot(x, y);
+        if (e.amount) {
+          e.x = x / e.amount;
+          e.y = y / e.amount;
+        }
+      }
+      for (let j = 0; j < rail.length; j++) {
+        const e = rail[j];
+        for (let k = Math.max(0, j - 4); k <= Math.min(rail.length - 1, j + 4); k++)
+          e.amount = Math.min(e.limit, Math.max(e.amount, rail[k].amount - 0.14 * Math.abs(k - j)));
+      }
+      extend(p, rail, work);
+    }
+  }
+  return q;
 }

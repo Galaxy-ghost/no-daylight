@@ -55,5 +55,12 @@ export function surface(p: Path) {
     }
     return bad;
   }
-  return { owner, inspect };
+  function wrong(q: Path) {
+    draw(q, after);
+    let cells = 0;
+    for (let j = 0; j < before.length; j++)
+      if (after[j] && (!before[j] || colours[after[j]] !== colours[before[j]])) cells++;
+    return cells / 400;
+  }
+  return { owner, inspect, wrong };
 }
