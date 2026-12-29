@@ -26,11 +26,11 @@ export function pullTo(state: State, value: number, duration: number) {
 }
 export function go(state: State, view: View, immediate: boolean) {
   const { viewport, activeGap } = state;
-  const { home, small, unit, width } = viewport;
-  const scale = Math.max(small ? 26 : 34 * unit, home.scale * 2);
+  const { home, small, short, unit, width } = viewport;
+  const scale = Math.max(small || short ? 26 : 34 * unit, home.scale * 2);
   const camera =
     view === "gap" && activeGap
-      ? { x: activeGap.x, y: activeGap.y + (small ? 98 : 62) / scale, scale }
+      ? { x: activeGap.x, y: activeGap.y + (small ? 98 : short ? 46 : 62) / scale, scale }
       : view === "match"
         ? { ...home, x: home.x + (width * 1.6) / home.scale }
         : home;

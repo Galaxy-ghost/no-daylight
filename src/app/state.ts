@@ -31,12 +31,15 @@ export interface Drag {
   offset: number;
   span: number;
 }
-export type Request = { kind: "predict"; cloth: number; share: number } | { kind: "mend"; share: number };
+export type Request =
+  { kind: "predict"; cloth: number; match: number | null; share: number } | { kind: "mend"; share: number };
 export type Depth = {
   dive: Dive;
   phase: "enter" | "inside" | "close" | "leave";
   time: number;
   look: { x: number; y: number };
+  /** Up to the whole design, not only to the cloth above the gap. */
+  home: boolean;
   /** Where the eye was over the cloth, to come back to. */
   above: Camera;
 };
@@ -71,6 +74,10 @@ export function dyeFor(source: Source): Dye[] {
   });
   return dyes;
 }
+/** How far the mending is, in per cent, or null when none runs. */
+export function mending({ pending }: State) {
+  return pending?.kind === "mend" ? Math.floor(pending.share * 100) : null;
+}
 export class State implements Scene {
   source;
   art;
@@ -85,6 +92,8 @@ export class State implements Scene {
   view: View = "home";
   prediction: Prediction | null = null;
   result: Mend | null = null;
+  /** Moving stitches did not help, so there is no result to show or save. */
+  stuck = false;
   pending: Request | null = null;
   cloth = 1;
   match: number | null = null;
@@ -121,6 +130,8 @@ export class State implements Scene {
   settle = 0;
   dynamic = true;
   dirty = true;
+  /** The dive took its controls with it, and one of them had the focus. */
+  refocus = false;
   track = { x0: 0, y0: 0, x1: 0, y1: 0 };
   needle = { x0: 0, y0: 0, x1: 0, y1: 0 };
   patches: Patch[] = [];

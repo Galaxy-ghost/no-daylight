@@ -15,7 +15,7 @@ export const textWidth = (s: string, size: number, track: number) =>
 export function wrap(s: string, size: number, max: number | undefined, track: number) {
   if (!max || textWidth(s, size, track) <= max) return [s];
   // A measure stays whole: a hard space holds the number to its unit.
-  const parts = [...s].some(isWide) ? s.match(/[\d.]+\u00a0[^\s，。]+|./gu)! : s.split(/(?<= )/),
+  const parts = [...s].some(isWide) ? s.match(/[\d.,]+\u00a0[^\s，。]+|./gu)! : s.split(/(?<= )/),
     out = [""];
   for (const p of parts) {
     const cur = out[out.length - 1];

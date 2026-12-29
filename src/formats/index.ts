@@ -26,14 +26,20 @@ export class OpenError extends Error {
 const readers = { dst: readDst, exp: readExp, jef: readJef, pes: readPes };
 const writers = { dst: writeDst, exp: writeExp, jef: writeJef, pes: writePes };
 
+/** The format a file name ends in, if it is one of ours. */
+export function extension(name: string): Format | undefined {
+  const ext = name.split(".").pop()?.toLowerCase();
+  return ext === "exp" || ext === "dst" || ext === "pes" || ext === "jef" ? ext : undefined;
+}
+
 function identify(bytes: Uint8Array, name: string): Format {
   const signature = new TextDecoder().decode(bytes.subarray(0, 8));
   if (signature.startsWith("#PES") || signature.startsWith("#PEC")) return "pes";
   if (signature.startsWith("LA:")) return "dst";
   if (isJef(bytes)) return "jef";
   // Raw EXP has no magic or length field. Never guess it from arbitrary byte pairs.
-  const ext = name.split(".").pop()?.toLowerCase();
-  if (ext === "exp" || ext === "dst" || ext === "pes" || ext === "jef") return ext;
+  const ext = extension(name);
+  if (ext) return ext;
   throw new OpenError("unknown-format");
 }
 

@@ -1,7 +1,8 @@
 import { CREAM, INK, NAVY, sewLine, sewPatch, textWidth } from "./lettering.ts";
 
 // These two patches float above the dive, which owns the entire WebGL framebuffer.
-export function stitchLabel(canvas: HTMLCanvasElement, text: string, primary: boolean) {
+/** `share` is how much of the patch is sewn, 0 to 1. The rest stays pale. */
+export function stitchLabel(canvas: HTMLCanvasElement, text: string, primary: boolean, share: number) {
   const width = 162,
     height = 62;
   canvas.width = width * 3;
@@ -22,7 +23,8 @@ export function stitchLabel(canvas: HTMLCanvasElement, text: string, primary: bo
   const pad: number[] = [],
     letters: number[] = [];
   sewPatch(9, 5, width - 18, height - 10, 2.6, pad);
-  stitch(pad, primary ? NAVY : CREAM, 2.9);
+  if (share < 1) stitch(pad, "#5b6a94", 2.9);
+  stitch(pad.slice(0, Math.round((pad.length / 4) * share) * 4), primary ? NAVY : CREAM, 2.9);
   stitch(pad, primary ? "#ffffff18" : "#591d001a", 0.7);
   const size = Math.min(23, (width - 32) / textWidth(text, 1, 0.02));
   sewLine(

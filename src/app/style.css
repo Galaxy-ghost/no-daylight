@@ -204,7 +204,7 @@ label:focus-within:has(:focus-visible),
   #matchP {
     height: auto !important;
   }
-  @media (max-width: 819px) {
+  @media (max-width: 819px) and (min-height: 600px) {
     #honest {
       bottom: 1px;
       top: auto !important;

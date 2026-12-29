@@ -1,8 +1,28 @@
 import { rgb } from "../stage/batch.ts";
-import { clamp, ease, mix } from "../stage/camera.ts";
+import { clamp, ease, mix, type Point } from "../stage/camera.ts";
 import { pinDirection, SEAM_WIDTH, seamX } from "../stage/geometry.ts";
 import { INK, PALE, SUN } from "../stage/lettering.ts";
 import { calm, element, type State } from "./state.ts";
+
+/** Seconds the needle spends on one gap while the mending is worked out. */
+const ON_A_GAP = 1.5;
+
+/** Where the working needle goes in: from gap to gap while it mends, else along the stitches. */
+function workPoint(S: State): Point {
+  const { pending, now, record, design } = S,
+    { positions } = S.art;
+  const gaps = S.view === "gap" && S.activeGap ? [S.activeGap] : (S.prediction?.gaps ?? []);
+  if (pending?.kind === "mend" && gaps.length) {
+    const turn = now / ON_A_GAP,
+      { cells } = gaps[Math.floor(turn) % gaps.length],
+      cell = 2 * Math.floor(((turn % 1) * cells.length) / 2);
+    return [cells[cell], cells[cell + 1]];
+  }
+  const point = pending
+    ? design.stitches[Math.floor(((pending.share * 0.7 + now * 0.22) % 1) * design.stitches.length)]
+    : Math.min(design.move.length - 1, Math.floor(record ?? 0));
+  return [positions[2 * point], positions[2 * point + 1]];
+}
 export function hardware(S: State, dt: number, dp: number) {
   const { viewport, sheet, rope, hand, grab, drags, track, misc, sampler, now } = S;
   const { width: W, height: H, home, camera: cam, unit, small, screenX: sx, screenY: sy } = viewport;
@@ -45,10 +65,8 @@ export function hardware(S: State, dt: number, dp: number) {
         wy = mix(b[1], b[3], Math.random());
       sheet.press(sx(wx), sy(wy), 40, -Math.abs(f) * 1.6);
     }
-    if (inSew && S.playing) {
-      const c = Math.min(S.design.move.length - 1, (S.record ?? 0) | 0);
-      sheet.press(sx(posNow[2 * c]), sy(posNow[2 * c + 1]), 26, -1.5);
-    }
+    if (((inSew && S.playing) || S.pending) && S.needlePoint && !calm.matches)
+      sheet.press(sx(S.needlePoint[0]), sy(S.needlePoint[1]), 26, -1.5);
     rope.step(
       ax0,
       ay0,
@@ -97,11 +115,7 @@ export function hardware(S: State, dt: number, dp: number) {
       ex = rope.x[k] - Math.cos(ang) * nl * 0.1,
       ey = rope.y[k] - Math.sin(ang) * nl * 0.1;
     if ((inSew && (S.record ?? 0) < S.design.move.length) || (S.pending && !calm.matches)) {
-      const c = S.pending
-          ? S.design.stitches[Math.floor(((S.pending.share * 0.7 + now * 0.22) % 1) * S.design.stitches.length)]
-          : Math.min(S.design.move.length - 1, (S.record ?? 0) | 0),
-        px = posNow[2 * c],
-        py = posNow[2 * c + 1];
+      const [px, py] = workPoint(S);
       S.needlePoint = S.needlePoint ? [mix(S.needlePoint[0], px, 0.5), mix(S.needlePoint[1], py, 0.5)] : [px, py];
       const bob = Math.abs(Math.sin(now * 34)) * (calm.matches ? 0 : 5),
         L = (90 * unit) / cam.scale;
@@ -140,7 +154,7 @@ export function hardware(S: State, dt: number, dp: number) {
       ),
       [a, b] = S.design.silhouette(X),
       // Past the design's edge the pin hangs below the links instead of over them.
-      crowded = !small && sx(X) + 14 > element("match").getBoundingClientRect().left,
+      crowded = !small && !viewport.short && sx(X) + 14 > element("match").getBoundingClientRect().left,
       drop = crowded
         ? Math.max(0, (element("lang").getBoundingClientRect().bottom + 14 - sy(a - 2 * size)) / home.scale)
         : 0,

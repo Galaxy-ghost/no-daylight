@@ -1,8 +1,10 @@
+import type { Point } from "../stage/camera.ts";
 import { running, textWidth } from "../stage/lettering.ts";
 import { working } from "./files.ts";
 import type { Sewing } from "./layout.ts";
+import { outcome, sewingControls } from "./outcome.ts";
 import { input, type State } from "./state.ts";
-import { fill, mm, num } from "./words.ts";
+import { fill, num } from "./words.ts";
 
 /** A basted line that shows where the needle wants to go. */
 function pathForNeedle({ x0, y0, x1, y1 }: State["track"], needle: number, head: number, out: number[]) {
@@ -16,244 +18,260 @@ function pathForNeedle({ x0, y0, x1, y1 }: State["track"], needle: number, head:
   for (const side of [-1, 1])
     out.push(tipX, tipY, tipX - dx * head * 1.6 - dy * head * side, tipY - dy * head * 1.6 + dx * head * side);
 }
+/**
+ * The taut thread runs straight from the design to the needle. Moves the needle's way to the left, down to `least`,
+ * until the thread passes below the outcome, whose lower left corner is `corner`.
+ */
+function clearOf(S: State, track: State["track"], corner: Point, least: number): State["track"] {
+  const { design, viewport } = S,
+    { home, width, height } = viewport;
+  const tailX = (design.x[design.tail] - home.x) * home.scale + width / 2,
+    tailY = (design.y[design.tail] - home.y) * home.scale + height / 2,
+    [x, y] = corner;
+  if (tailY >= y) return track;
+  const last = tailX >= x ? x : x + ((x - tailX) * (track.y1 - y)) / (y - tailY);
+  if (last >= track.x1) return track;
+  return { ...track, x0: Math.max(least, track.x0 - track.x1 + last), x1: last };
+}
+function statusOf(S: State) {
+  const { text: t, gaps } = S;
+  if (S.pending) return working(S);
+  if (S.view === "sew") return "";
+  if (S.wantMend !== S.mend && S.wantMend === 1) return t.mending;
+  if (gaps.length) return t.opened;
+  if (!S.sewn || S.pull <= 0.9) return t.solid;
+  return S.looking ? t.looking : t.closed;
+}
+/** Whether there is still something to say after the needle has worked. */
+function leftOpen(S: State) {
+  return S.stuck || (S.mend === 1 && !!S.result?.after.gaps.length);
+}
 export function homeLayout(S: State, kit: Sewing) {
-  const { width: W, height: H, home, screenX: sx, screenY: sy, small, unit: u } = S.viewport;
-  const { seat, words, holes, link, satinButton, clothSet, sat, items } = kit;
-  const { text: t, view, gaps } = S,
-    zh = S.lang === "zh",
-    mending = S.wantMend !== S.mend;
-  {
-    const sew = view === "sew";
-    const total = S.design.stitches.length;
-    const status = S.pending
-      ? working(S)
-      : sew
-        ? ""
-        : mending && S.wantMend === 1
-          ? t.mending
-          : gaps.length
-            ? t.opened
-            : S.sewn && S.pull > 0.9
-              ? S.looking
-                ? t.looking
-                : t.closed
-              : t.solid;
-    if (!small) {
-      const big = 122 * u,
-        x = 44 * u,
-        yb = H - 122 * u,
-        showNo = !gaps.length && !(S.mend === 1 && S.result?.after.gaps.length);
-      if (showNo) words("no", t.no, x, zh ? yb : yb - big * 0.98, big, { ...sat(big, zh ? 0.034 : 0.052), dur: 0.8 });
-      else holes(t.no, x, zh ? yb : yb - big * 0.98, big, big * 0.036);
-      words("day", t.day, zh ? x + big * 1.04 : x, yb, big, { ...sat(big, zh ? 0.034 : 0.052), dur: 1.3, delay: 0.15 });
-      seat("title", x, yb - big * (zh ? 0.9 : 1.85), big * 3.2, big * (zh ? 1.1 : 2.1), t.brand);
-      words("tag", t.tag, x, H - 54 * u, Math.max(18, 21 * u), { id: "tag", pad: 0, delay: 0.5 });
-      words("status", status, x, H - 22 * u, 21 * Math.max(1, u), { id: "status", pad: 0 });
-      const cw = 106 * u,
-        ch = 80 * u;
-      clothSet(40 * u, 40 * u, cw, ch, 12 * u, 12 * u, 2, 20 * u);
-      words("full", t.full[S.cloth], 42 * u, 246 * u, 20 * Math.max(0.9, u), { id: "full", pad: 0 });
-      words("honest", S.matched ? t.yours : t.guess, 42 * u, 278 * u, 18 * Math.max(1, u), {
-        id: "honest",
-        pad: 0,
-        max: 236 * u,
-        lh: Math.max(21, 25 * u),
-      });
-      const rx = W - 44 * u,
-        ls = 22 * Math.max(0.95, u);
-      if (!sew) {
-        link("open", t.open, rx, 62 * u, ls, { align: "right" });
-        link("watch", t.watch, rx, 112 * u, ls, { align: "right" });
-        link("match", t.match, rx, 162 * u, ls, { align: "right" });
-      }
-      link("lang", t.lang, rx, (sew ? 62 : 212) * u, ls, { align: "right" });
-      S.track = {
-        x0: 896 * u + (W - 1440 * u) / 2,
-        y0: H - 78 * u,
-        x1: Math.min(W - 150 * u, 1290 * u + (W - 1440 * u) / 2),
-        y1: H - 60 * u,
-      };
-      const cx = W - 356 * u,
-        cy = 566 * u + (H - 900 * u) * 0.6;
-      if (sew) sewCluster(cx, cy, 24 * u);
-      else cluster(cx, cy, 150 * u, 22 * Math.max(0.95, u), 262 * u, 70 * u, 34 * u);
-      if (!sew) {
-        link("toscreen", t.onscreen, S.track.x0 + 48 * u, H - 22 * u, Math.max(18, 20 * u), { on: S.want < 0.04 });
-        link("tocloth", t.oncloth, S.track.x1 + 20 * u, H - 22 * u, Math.max(18, 20 * u), { on: S.want > 0.96 });
-      }
-    } else {
-      const x = 20,
-        showNo = !gaps.length && !(S.mend === 1 && S.result?.after.gaps.length),
-        big = Math.min(60, W * 0.15),
-        up = H < 800 ? 44 : 0;
-      const nw = textWidth(t.no + (zh ? "" : " "), big, 0.02);
-      if (showNo) words("no", t.no, x, 66, big, { ...sat(big, zh ? 0.036 : 0.055), thread: 2, dur: 0.8 });
-      else holes(t.no, x, 66, big, 2.9);
-      words("day", t.day, x + nw, 66, big, { ...sat(big, zh ? 0.036 : 0.055), thread: 2, dur: 1.1 });
-      seat("title", x, 14, 290, 66, t.brand);
-      link("lang", t.lang, W - 18, 56, zh ? 18 : 20, { align: "right", pad: 7 });
-      words("tag", t.tag, x, 102, 19, { id: "tag", pad: 0, max: W - 36, lh: 25, delay: 0.3 });
-      const base = H - (up ? 371 : 415);
-      if (up || (S.mended && !S.firstMend)) seat("status", 0, 0, 1, 1, status);
-      else words("status", status, x, base + (up ? 24 : 44), 19, { id: "status", pad: 0, max: W * 0.52, lh: 25 });
-      S.track = { x0: W - 112, y0: base + 62, x1: W - 62, y1: H - 262 };
-      if (sew) sewCluster(x, base + 90 - up / 2, 20);
-      else cluster(x, base + 134 - up, 84, 19, 186, 58, 27);
-      if (!sew) {
-        link("toscreen", t.onscreen, W - 18, base + 34, 18, { align: "right", pad: 6, on: S.want < 0.04 });
-        link("tocloth", t.oncloth, W - 18, H - 174, 18, { align: "right", pad: 6, on: S.want > 0.96 });
-      }
-      const cw = (W - 40 - 24) / 4;
-      clothSet(20, H - 142, cw, 54, 8, 8, 4, 18);
-      if (!sew) {
-        const y = H - 52;
-        const a = link("open", t.open, 20, y, 18, { pad: 6 });
-        const b = link("watch", t.watch, 20 + a.w + 22, y, 18, { pad: 6 });
-        link("match", zh ? t.match : "Match", b.x + b.w + 22, y, 18, { pad: 6, dom: t.match });
-      }
-      words("honest", S.matched ? t.yours : t.guess, 20, H - 15, 18, { id: "honest", pad: 0, max: W - 40 });
-      seat("full", 0, 0, 1, 1, t.full[S.cloth]);
-    }
-    if (!sew && S.want < 0.04 && !S.dip)
-      items.push({
-        key: "path",
-        thread: small ? 1.7 : 2.2 * Math.max(0.9, u),
-        delay: 0.9,
-        dur: 0.8,
-        hash: [S.track],
-        make: (out) => pathForNeedle(S.track, small ? 78 : 128 * u, small ? 5 : 8 * u, out),
-      });
-    const r = input("pull");
-    r.value = String(Math.round((sew ? (S.record ?? 0) / S.design.move.length : S.want) * 100));
-    r.setAttribute("aria-label", sew ? t.progress : t.pull);
-    r.setAttribute(
-      "aria-valuetext",
-      sew
-        ? fill(t.sewn, { n: num(S.sewShown), t: num(total) })
-        : S.want < 0.1
-          ? t.onscreen
-          : S.want > 0.9
-            ? t.oncloth
-            : `${r.value}%`,
-    );
-    seat(
-      "pullBox",
-      Math.min(S.track.x0, S.track.x1) - 26,
-      Math.min(S.track.y0, S.track.y1) - 26,
-      Math.abs(S.track.x1 - S.track.x0) + 110 * (small ? 0.4 : 1),
-      Math.abs(S.track.y1 - S.track.y0) + 60,
-    );
-    if (S.mended && !sew) {
-      const b = S.design.box,
-        x0 = sx(b[0] - 4),
-        x1 = sx(b[2] + 4);
-      seat("seamBox", x0, sy(b[1]) - 14, x1 - x0, (b[3] - b[1]) * home.scale + 28);
-      input("seam").value = String(Math.round(S.wantMend * 100));
-      input("seam").setAttribute("aria-label", t.seam);
-      input("seam").setAttribute(
-        "aria-valuetext",
-        S.wantMend > 0.9 ? t.after : S.wantMend < 0.1 ? t.before : `${S.wantMend * 100}%`,
-      );
-    }
-  }
-  function count(x: number, y: number, size: number, n: number) {
-    const s = String(n);
-    let cx = x;
-    [...s].forEach((d, i) => {
-      words(`n${i}`, d, cx, y, size, { ...sat(size, 0.05), dur: 0.22 });
-      cx += textWidth(d, size, 0.02);
+  const { small, short, unit: u } = S.viewport;
+  const status = statusOf(S);
+  if (small) upright(S, kit, status);
+  else if (short) shortWide(S, kit, status);
+  else wide(S, kit, status);
+  if (S.view !== "sew" && S.want < 0.04 && !S.dip)
+    kit.items.push({
+      key: "path",
+      thread: small ? 1.7 : 2.2 * Math.max(0.9, u),
+      delay: 0.9,
+      dur: 0.8,
+      hash: [S.track],
+      make: (out) => pathForNeedle(S.track, small || short ? 78 : 128 * u, small || short ? 5 : 8 * u, out),
     });
-    return cx;
+  sliders(S, kit);
+}
+/** The name, with "No" unpicked while light comes through. */
+function brand(S: State, { words, holes, sat }: Sewing, day: Point, no: Point, size: number, thread?: number) {
+  const zh = S.lang === "zh",
+    open = S.gaps.length || (S.mend === 1 && S.result?.after.gaps.length);
+  const style = { ...sat(size, zh ? 0.035 : 0.053), ...(thread ? { thread } : {}) };
+  if (open) holes(S.text.no, no[0], no[1], size, size * 0.04);
+  else words("no", S.text.no, no[0], no[1], size, { ...style, dur: 0.8 });
+  words("day", S.text.day, day[0], day[1], size, { ...style, dur: 1.2, delay: 0.1 });
+}
+function wide(S: State, kit: Sewing, status: string) {
+  const { width: W, height: H, unit: u } = S.viewport;
+  const { seat, words, link, clothSet } = kit;
+  const { text: t } = S,
+    zh = S.lang === "zh",
+    sew = S.view === "sew";
+  const big = 122 * u,
+    x = 44 * u,
+    yb = H - 122 * u;
+  brand(S, kit, [zh ? x + big * 1.04 : x, yb], [x, zh ? yb : yb - big * 0.98], big);
+  seat("title", x, yb - big * (zh ? 0.9 : 1.85), big * 3.2, big * (zh ? 1.1 : 2.1), t.brand);
+  words("tag", t.tag, x, H - 54 * u, Math.max(18, 21 * u), { id: "tag", pad: 0, delay: 0.5 });
+  words("status", status, x, H - 22 * u, 21 * Math.max(1, u), { id: "status", pad: 0 });
+  clothSet(40 * u, 40 * u, 106 * u, 80 * u, 12 * u, 12 * u, 2, 20 * u);
+  words("full", t.full[S.cloth], 42 * u, 246 * u, 20 * Math.max(0.9, u), { id: "full", pad: 0 });
+  words("honest", S.matched ? t.yours : t.guess, 42 * u, 278 * u, 18 * Math.max(1, u), {
+    id: "honest",
+    pad: 0,
+    max: 236 * u,
+    lh: Math.max(21, 25 * u),
+  });
+  const rx = W - 44 * u,
+    text = 22 * Math.max(0.95, u);
+  link("lang", t.lang, rx, (sew ? 62 : 212) * u, text, { align: "right" });
+  const cx = W - 356 * u,
+    cy = 566 * u + (H - 900 * u) * 0.6,
+    button = cy + text * 4.6;
+  S.track = clearOf(
+    S,
+    {
+      x0: 896 * u + (W - 1440 * u) / 2,
+      y0: H - 78 * u,
+      x1: Math.min(W - 150 * u, 1290 * u + (W - 1440 * u) / 2),
+      y1: H - 60 * u,
+    },
+    [cx - 16 * u, button + 82 * u],
+    W * 0.45,
+  );
+  if (sew) {
+    sewingControls(S, kit, cx, cy, 24 * u, 336 * u);
+    return;
   }
-  function cluster(x: number, y: number, size: number, ls: number, bw: number, bh: number, bs: number) {
-    const n = S.mend === 1 && S.result ? S.result.after.gaps.length : gaps.length;
-    if (S.mended && n && S.mend === 1 && !small) y -= 68;
-    size = Math.min(size, (small ? W * 0.56 : 320 * u) / (textWidth(String(n), 1, 0.02) + 0.86));
+  link("open", t.open, rx, 62 * u, text, { align: "right" });
+  link("watch", t.watch, rx, 112 * u, text, { align: "right" });
+  link("match", t.match, rx, 162 * u, text, { align: "right" });
+  link("toscreen", t.onscreen, S.track.x0 + 48 * u, H - 22 * u, Math.max(18, 20 * u), { on: S.want < 0.04 });
+  link("tocloth", t.oncloth, S.track.x1 + 20 * u, H - 22 * u, Math.max(18, 20 * u), { on: S.want > 0.96 });
+  const left = leftOpen(S);
+  outcome(S, kit, {
+    x: cx,
+    width: 336 * u,
+    text,
+    count: { y: cy, size: 150 * u },
+    widest: cy + text * 1.7,
+    see: cy + text * 3.4,
+    headline: { y: cy - 84 * u - (left ? 68 : 0), size: 45 * u },
+    note: { size: Math.max(18, text * 0.92), lead: text * 1.32, gap: text * 0.7 },
+    roomy: true,
+    compare: cy + text * 1.3,
+    button: { y: button, width: 262 * u, height: 70 * u, size: (zh ? 37 : 36) * u },
+  });
+}
+function shortWide(S: State, kit: Sewing, status: string) {
+  const { width: W, height: H, room } = S.viewport;
+  const { seat, words, link, clothSet } = kit;
+  const { text: t } = S,
+    zh = S.lang === "zh",
+    sew = S.view === "sew";
+  const x = 16,
+    text = 18,
+    big = Math.min(42, W * 0.058),
+    nameEnd = x + textWidth(t.no + (zh ? "" : " "), big, 0.02);
+  brand(S, kit, [nameEnd, 44], [x, 44], big, 2);
+  seat("title", x, 8, nameEnd - x + textWidth(t.day, big, 0.02), 46, t.brand);
+  let right = W - x;
+  const topLink = (id: string, label: string, dom: string) => {
+    right = link(id, label, right, 40, text, { align: "right", pad: 7, dom }).x - 20;
+  };
+  topLink("lang", t.lang, t.lang);
+  if (!sew) {
+    topLink("match", zh ? t.match : "Match", t.match);
+    topLink("watch", t.watch, t.watch);
+    topLink("open", t.open, t.open);
+  }
+  const cloths = room.left - 14 - x,
+    patch = Math.min(56, H * 0.115);
+  words("tag", t.tag, x, 84, text, { id: "tag", pad: 0, max: cloths, lh: 23, delay: 0.3 });
+  seat("status", 0, 0, 1, 1, status);
+  clothSet(x, H - 44 - 2 * patch, (cloths - 8) / 2, patch, 8, 8, 2, text);
+  words("honest", S.matched ? t.yours : t.guess, x, H - 14, text, { id: "honest", pad: 0 });
+  seat("full", 0, 0, 1, 1, t.full[S.cloth]);
 
-    if (!S.mended && !n && S.pull > 0.97 && S.want === 1) {
-      if (S.looking) return;
-      const cx = count(x, y, size, 0);
-      words("gaps", t.gaps, cx + size * 0.06, y, size * 0.26, { thread: size * 0.024 });
-      seat("count", x, y - size * 0.8, cx - x + size * 0.7, size * 0.9, `0 ${t.gaps}`).style.fontSize = "20px";
-      words("clear", t.clear, x, y + ls * 1.7, ls, {
-        id: "widest",
-        pad: 0,
-        max: small ? W * 0.52 : 262 * u,
-        lh: ls * 1.36,
-      });
-    } else if (S.mended && !S.firstMend) {
-      const left = n && S.mended && S.mend === 1;
-      const L = small ? 22 : 30 * u;
-      const headline = left
-        ? n === 1
-          ? t.oneLeft
-          : fill(t.left, { n })
-        : n
-          ? `${n} ${n === 1 ? t.gap1 : t.gaps}`
-          : t.none;
-      const heading = Math.min(L * 1.5, (small ? W * 0.52 : 325 * u) / textWidth(headline, 1, 0.02));
-
-      const row = small ? (S.result ? H - (left && H >= 800 ? 392 : 349) : y) : y - size * 0.56;
-      words("none", headline, x, row, heading, {
-        ...sat(heading, zh ? 0.034 : 0.05),
-        id: n && !S.mendRun ? "see" : "count",
-        under: n && !S.mendRun ? 1 : 0,
-        dom: n && !S.mendRun ? `${headline}. ${t.see}` : headline,
-        pad: 0,
-      });
-      if (!S.result) return;
-      const moved = S.result.moved ? fill(t.moved, { n: num(S.result.moved), d: mm(S.result.furthest) }) : t.unmoved;
-      const short = small && H < 800 && left;
-      let below = row + (small ? 34 : ls * 2.15),
-        bottom = 0;
-      if (short) seat("moved", 0, 0, 1, 1, moved);
-      else {
-        const lh = small ? 21 : ls * 1.32;
-        const box = words("moved", moved, x, below, small ? 18 : ls * 0.92, {
-          id: "moved",
-          pad: 0,
-          max: small ? W * 0.53 : 346 * u,
-          lh,
-        });
-        below += box.h + (small ? 7 : ls * 0.45);
-        bottom = box.y + box.h;
-      }
-      if (left) {
-        const box = words("advice", t.advice, x, below, 18, {
-          id: "widest",
-          pad: 0,
-          max: small ? W * 0.59 : 320 * u,
-          lh: 21,
-        });
-        bottom = box.y + box.h;
-      }
-      const by = small ? H - 231 : Math.max(y + ls * 1.3 + (left ? 66 : 0), bottom + ls * 1.9);
-      const a = link("before", t.before, x, by, ls, { on: S.wantMend < 0.5 });
-      link("after", t.after, a.x + a.w + 30 * u, by, ls, { on: S.wantMend > 0.5 });
-      satinButton("save", t.save, x, by + ls * 1.25, bw, bh, zh ? bs : bs * 0.88);
-    } else if (n) {
-      const cx = count(x, y, size, n);
-      words("gaps", n === 1 ? t.gap1 : t.gaps, cx + size * 0.06, y, size * 0.26, { thread: size * 0.024 });
-      const e = seat("count", x, y - size * 0.8, cx - x + size * 0.7, size * 0.9, `${n} ${n === 1 ? t.gap1 : t.gaps}`);
-      e.style.fontSize = "20px";
-      words("widest", fill(t.widest, { w: mm(gaps[0].width) }), x, y + ls * 1.7, ls, { id: "widest", pad: 0 });
-      if (S.firstMend) return;
-      if (small) link("see", t.see, x, y + ls * 3.2, ls * 0.95, { pad: 6 });
-      else link("see", t.see, x, y + ls * 3.4, ls);
-      const by = y + ls * (small ? 3.95 : 4.6);
-      satinButton("mend", t.mend, x, by, bw, bh, zh ? bs * 1.1 : bs * 1.06);
-    }
+  const cx = room.right + 26,
+    width = W - x - cx,
+    button = H - 128,
+    end = W - 92;
+  S.track = clearOf(S, { x0: end - Math.max(130, W * 0.24), y0: H - 50, x1: end, y1: H - 44 }, [cx - 12, H - 74], 330);
+  if (sew) {
+    sewingControls(S, kit, cx, H * 0.42, text, width);
+    return;
   }
-  function sewCluster(x: number, y: number, ls: number) {
-    words(
-      "sewn",
-      fill(t.sewn, { n: num(Math.min(S.design.stitches.length, S.sewShown)), t: num(S.design.stitches.length) }),
-      x,
-      y,
-      ls,
-      { id: "count", pad: 0, snap: true },
-    );
-    const a = link("pause", S.playing ? t.pause : t.go, x, y + ls * 2.3, ls);
-    link("stop", t.stop, a.x + a.w + 34, y + ls * 2.3, ls);
+  link("toscreen", t.onscreen, S.track.x0, H - 14, text, { pad: 6, on: S.want < 0.04 });
+  link("tocloth", t.oncloth, W - x, H - 14, text, { align: "right", pad: 6, on: S.want > 0.96 });
+  const size = Math.min(84, (button - 134) / 0.8),
+    left = leftOpen(S);
+  outcome(S, kit, {
+    x: cx,
+    width,
+    text,
+    count: { y: button - 72, size },
+    widest: button - 44,
+    see: button - 14,
+    headline: { y: Math.max(86, button - (left ? 236 : 160)), size: 30 },
+    note: { size: text, lead: 21, gap: 8 },
+    roomy: H > 420,
+    compare: button - 23,
+    button: { y: button, width: Math.min(width, 190), height: 50, size: 25 },
+  });
+}
+function upright(S: State, kit: Sewing, status: string) {
+  const { width: W, height: H } = S.viewport;
+  const { seat, words, link, clothSet } = kit;
+  const { text: t } = S,
+    zh = S.lang === "zh",
+    sew = S.view === "sew";
+  const x = 20,
+    big = Math.min(60, W * 0.15),
+    up = H < 800 ? 44 : 0,
+    base = H - (up ? 371 : 415),
+    nameEnd = x + textWidth(t.no + (zh ? "" : " "), big, 0.02);
+  brand(S, kit, [nameEnd, 66], [x, 66], big, 2);
+  seat("title", x, 14, 290, 66, t.brand);
+  link("lang", t.lang, W - 18, 56, zh ? 18 : 20, { align: "right", pad: 7 });
+  words("tag", t.tag, x, 102, 19, { id: "tag", pad: 0, max: W - 36, lh: 25, delay: 0.3 });
+  if (up || S.stuck || (S.mended && !S.firstMend)) seat("status", 0, 0, 1, 1, status);
+  else words("status", status, x, base + 44, 19, { id: "status", pad: 0, max: W * 0.52, lh: 25 });
+  S.track = { x0: W - 112, y0: base + 62, x1: W - 62, y1: H - 262 };
+  clothSet(20, H - 142, (W - 40 - 24) / 4, 54, 8, 8, 4, 18);
+  words("honest", S.matched ? t.yours : t.guess, 20, H - 15, 18, { id: "honest", pad: 0, max: W - 40 });
+  seat("full", 0, 0, 1, 1, t.full[S.cloth]);
+  if (sew) {
+    sewingControls(S, kit, x, base + 90 - up / 2, 20, W * 0.6);
+    return;
   }
+  link("toscreen", t.onscreen, W - 18, base + 34, 18, { align: "right", pad: 6, on: S.want < 0.04 });
+  link("tocloth", t.oncloth, W - 18, H - 174, 18, { align: "right", pad: 6, on: S.want > 0.96 });
+  const open = link("open", t.open, 20, H - 52, 18, { pad: 6 });
+  const watch = link("watch", t.watch, open.x + open.w + 22, H - 52, 18, { pad: 6 });
+  link("match", zh ? t.match : "Match", watch.x + watch.w + 22, H - 52, 18, { pad: 6, dom: t.match });
+  const cy = base + 134 - up,
+    left = leftOpen(S);
+  outcome(S, kit, {
+    x,
+    width: W * 0.56,
+    text: 19,
+    count: { y: cy, size: 84 },
+    widest: cy + 32,
+    see: cy + 61,
+    headline: { y: H - (left && !up ? 392 : 349), size: 33 },
+    note: { size: 18, lead: 21, gap: 9 },
+    roomy: !up,
+    compare: H - 231,
+    button: { y: cy + 75, width: 186, height: 58, size: 28 },
+  });
+}
+/** The real inputs behind the needle and the seam, for keyboards and screen readers. */
+function sliders(S: State, { seat }: Sewing) {
+  const { small, short, home, screenX: sx, screenY: sy } = S.viewport;
+  const { text: t, track, design } = S,
+    sew = S.view === "sew";
+  const pull = input("pull");
+  pull.value = String(Math.round((sew ? (S.record ?? 0) / design.move.length : S.want) * 100));
+  pull.setAttribute("aria-label", sew ? t.progress : t.pull);
+  pull.setAttribute(
+    "aria-valuetext",
+    sew
+      ? fill(t.sewn, { n: num(S.sewShown), t: num(design.stitches.length) })
+      : S.want < 0.1
+        ? t.onscreen
+        : S.want > 0.9
+          ? t.oncloth
+          : `${pull.value}%`,
+  );
+  seat(
+    "pullBox",
+    Math.min(track.x0, track.x1) - 26,
+    Math.min(track.y0, track.y1) - 26,
+    Math.abs(track.x1 - track.x0) + (small ? 44 : short ? 90 : 110),
+    Math.abs(track.y1 - track.y0) + (short ? 46 : 60),
+  );
+  if (!S.mended || sew) return;
+  const b = design.box,
+    x0 = sx(b[0] - 4),
+    x1 = sx(b[2] + 4);
+  seat("seamBox", x0, sy(b[1]) - 14, x1 - x0, (b[3] - b[1]) * home.scale + 28);
+  const seam = input("seam");
+  seam.value = String(Math.round(S.wantMend * 100));
+  seam.setAttribute("aria-label", t.seam);
+  seam.setAttribute(
+    "aria-valuetext",
+    S.wantMend > 0.9 ? t.after : S.wantMend < 0.1 ? t.before : `${S.wantMend * 100}%`,
+  );
 }

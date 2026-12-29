@@ -1,18 +1,92 @@
 import { patches, swatch } from "../cloth/index.ts";
 import { Move } from "../design/design.ts";
+import { clamp } from "../stage/camera.ts";
 import { INK, NAVY, running, textWidth } from "../stage/lettering.ts";
 import type { Sewing } from "./layout.ts";
-import type { State } from "./state.ts";
+import { element, mending, type State } from "./state.ts";
 import { fill, mm } from "./words.ts";
 
-export function tape(state: State, { seat, words, link, satinButton }: Sewing) {
-  const { width, height, small, world, target, unit } = state.viewport;
-  const twoRows = small || width < 1120;
-  const h = twoRows ? 212 : 122,
-    y = height - h - (twoRows ? 14 : 22);
+/** Where each thing on the tape goes, in pixels. Every `y` is a baseline, and links align at their right edge if told so. */
+interface TapePlan {
+  height: number;
+  below: number;
+  text: number;
+  gap: { x: number; y: number; width: number };
+  /** Right edge of the width of the gap, or null to put it beside the number. */
+  widthAt: number | null;
+  button: { x: number; y: number; width: number; height: number; size: number };
+  down: { x: number; y: number; size: number };
+  compare: { x: number; y: number };
+  links: { y: number; size: number };
+  whole: { x: number; y: number };
+  /** Left edge of Previous, or null to put it and Next beside Whole design. */
+  previous: number | null;
+}
+function planTape({ viewport, canDive }: State): TapePlan {
+  const { width, height, small, short, unit } = viewport;
+  if (short) {
+    const h = 96,
+      y = height - h - 10,
+      buttonWidth = Math.min(180, width * 0.26),
+      x = 16 + buttonWidth + 24;
+    return {
+      height: h,
+      below: 10,
+      text: 19,
+      gap: { x, y: y + 42, width: width - x - 150 },
+      widthAt: null,
+      button: { x: 16, y: y + 24, width: buttonWidth, height: 56, size: 25 },
+      down: { x, y: y + 80, size: 18 },
+      compare: { x, y: y + 80 },
+      links: { y: y + 80, size: 18 },
+      whole: { x: width - 16, y: y + 42 },
+      previous: null,
+    };
+  }
+  if (small || width < 1120) {
+    const h = 212,
+      y = height - h - 14,
+      buttonWidth = canDive ? width * 0.39 : width - 40;
+    return {
+      height: h,
+      below: 14,
+      text: 20,
+      gap: { x: 20, y: y + 60, width: width - 40 },
+      widthAt: width - 20,
+      button: { x: 20, y: y + 80, width: buttonWidth, height: 58, size: 26 },
+      down: { x: 20 + buttonWidth + 24, y: y + 116, size: 18 },
+      compare: { x: 20, y: y + 116 },
+      links: { y: y + 178, size: 18 },
+      whole: { x: width - 20, y: y + 178 },
+      previous: 20,
+    };
+  }
+  const h = 122,
+    y = height - h - 22,
+    baseline = y + h - 40,
+    x = width * 0.37,
+    buttonWidth = width * (canDive ? 0.127 : 0.15);
+  return {
+    height: h,
+    below: 22,
+    text: Math.min(27, 25 * unit),
+    gap: { x: 40, y: baseline, width: width * 0.38 - 40 },
+    widthAt: null,
+    button: { x, y: y + 36, width: buttonWidth, height: 66, size: 30 },
+    down: { x: x + buttonWidth + 24, y: baseline, size: 20 },
+    compare: { x, y: baseline },
+    links: { y: baseline, size: Math.min(23, 21 * unit) },
+    whole: { x: width - 40, y: baseline },
+    previous: null,
+  };
+}
+export function tape(state: State, { seat, words, link, mendButton }: Sewing) {
+  const { width, height, world, target } = state.viewport;
+  const plan = planTape(state),
+    top = height - plan.height - plan.below;
   state.patches.push({
     view: "gap",
-    box: [...world(-60, y, target), ...world(width + 60, y + h, target)],
+    box: [...world(-60, top, target), ...world(width + 60, top + plan.height, target)],
     dye: "#ffdf2b",
     type: 0,
     kind: 1,
@@ -22,86 +96,115 @@ export function tape(state: State, { seat, words, link, satinButton }: Sewing) {
   const repaired = gap && state.result && state.mend === 1 && !state.result.after.gaps.includes(gap);
   const remains = repaired && state.result?.after.gaps.some((g) => Math.hypot(g.x - gap.x, g.y - gap.y) < 1.5);
   const second = gap ? (remains ? t.still : fill(repaired ? t.shut : t.wide, { w: mm(gap.width) })) : "";
-  const canMend = !!state.gaps.length && !state.mended;
-  const { canDive } = state;
-  const size = twoRows ? 20 : Math.min(27, 25 * unit);
-  const baseline = twoRows ? y + 60 : y + h - 40;
-  const left = twoRows ? 20 : 40;
-  const firstWidth = textWidth(first, size, 0.03);
-  const room = twoRows ? width - 40 : width * 0.38 - 40;
-  if (firstWidth + textWidth(second, size, 0.03) + 18 < room || !second)
-    words("g1", first, left, baseline, size, { id: "gapn", pad: 0 });
+  const { text: size, links, button, previous } = plan;
+  const firstWidth = textWidth(first, size, 0.03),
+    secondWidth = textWidth(second, size, 0.03);
+  if (firstWidth + secondWidth + 18 < plan.gap.width || !second)
+    words("g1", first, plan.gap.x, plan.gap.y, size, { id: "gapn", pad: 0 });
   else seat("gapn", 0, 0, 1, 1, first);
   if (second)
-    words("g2", second, twoRows ? width - 20 : left + firstWidth + 35, baseline, size, {
+    words("g2", second, plan.widthAt ?? plan.gap.x + firstWidth + 28, plan.gap.y, size, {
       id: "gapw",
       pad: 0,
-      ...(twoRows ? { align: "right" } : {}),
+      ...(plan.widthAt === null ? {} : { align: "right" }),
     });
-  const navY = twoRows ? y + 178 : baseline;
-  const navSize = twoRows ? 18 : Math.min(23, 21 * unit);
-  const whole = link("whole", t.whole, width - left, navY, navSize, { align: "right" });
+  link("whole", t.whole, plan.whole.x, plan.whole.y, links.size, { align: "right" });
   if (tour.length) {
+    const beside = plan.whole.y === links.y ? textWidth(t.whole, links.size, 0.03) + 32 : 0;
+    const next = plan.whole.x - beside - textWidth(t.next, links.size, 0.03);
     const prev = link(
       "prev",
       t.prev,
-      twoRows ? left : whole.x - 32 - textWidth(t.next, navSize, 0.03) - 28,
-      navY,
-      navSize,
-      twoRows ? {} : { align: "right" },
+      previous ?? next - 24,
+      links.y,
+      links.size,
+      previous === null ? { align: "right" } : {},
     );
-    link("next", t.next, prev.x + prev.w + 24, navY, navSize);
+    link("next", t.next, prev.x + prev.w + 24, links.y, links.size);
   }
-  const actionX = twoRows ? 20 : width * 0.37;
-  const actionY = y + (twoRows ? 80 : 36);
-  const buttonWidth = twoRows ? (canDive ? width * 0.39 : width - 40) : width * (canDive ? 0.127 : 0.15);
-  if (canMend)
-    satinButton(
-      "mend",
-      state.pending?.kind === "mend" ? t.mending : t.mend,
-      actionX,
-      actionY,
-      buttonWidth,
-      twoRows ? 58 : 66,
-      state.pending?.kind === "mend"
-        ? Math.min(22, (buttonWidth - 12) / textWidth(t.mending, 1, 0.03))
-        : twoRows
-          ? 26
-          : 30,
-    );
-  if (canDive) link("down", t.down, actionX + buttonWidth + 24, twoRows ? y + 116 : baseline, twoRows ? 18 : 20);
+  const advice = clamp(button.width / textWidth(t.remedy, 1, 0.03), 18, 24);
+  if (state.stuck) words("remedy", t.remedy, button.x, button.y + button.height / 2 + 8, advice, { pad: 0 });
+  else if (state.gaps.length && !state.mended)
+    mendButton(button.x, button.y, button.width, button.height, button.size, mending(state));
+  if (state.canDive) link("down", t.down, plan.down.x, plan.down.y, plan.down.size);
   if (state.mended && !state.firstMend)
-    link("compare", state.wantMend > 0.5 ? t.before : t.after, width / 2, twoRows ? y + 116 : baseline, 22, {
-      align: "mid",
-    });
-  seat("status", 0, 0, 1, 1, `${first} ${second}`);
+    link("compare", state.wantMend > 0.5 ? t.before : t.after, plan.compare.x, plan.compare.y, 22);
+  seat("status", 0, 0, 1, 1, `${first} ${second} ${state.stuck ? `${t.beyond} ${t.remedy}` : ""}`);
 }
 
+/** Where the question goes, and where the patches to choose from. */
+interface MatchPlan {
+  left: number;
+  title: { x: number; y: number; size: number; align: "mid" | undefined };
+  text: number;
+  /** How wide the question may run. */
+  measure: number;
+  question: number;
+  swatch: number;
+  none: number;
+  back: { x: number; y: number };
+  /** Middle of the patches, the step from one to the next, and the size of each. */
+  patches: { x: number; y: number; step: number; row: number; size: number };
+}
+function planMatch({ viewport, text }: State): MatchPlan {
+  const { width, height, small, short } = viewport;
+  if (short) {
+    const measure = width * 0.4,
+      size = Math.min(80, height * 0.19),
+      step = (width - measure - 60) / 4;
+    return {
+      left: 16,
+      title: { x: 16, y: 46, size: Math.min(34, measure / textWidth(text.matchT, 1, 0.02)), align: undefined },
+      text: 18,
+      measure,
+      question: 80,
+      swatch: height - 104,
+      none: height - 60,
+      back: { x: width - 16, y: height - 16 },
+      patches: { x: width - 16 - step * 2, y: height * 0.09, step, row: size + 58, size: Math.min(size, step * 0.72) },
+    };
+  }
+  const left = small ? 20 : width * 0.16,
+    title = small ? Math.min(41, (width - 44) / textWidth(text.matchT, 1, 0.02)) : Math.min(68, width * 0.055),
+    label = small ? 19 : 24,
+    titleY = small ? 68 : height * 0.19,
+    step = Math.min((width - 2 * left) / 4, height * 0.23);
+  return {
+    left,
+    title: { x: width / 2, y: titleY, size: title, align: "mid" },
+    text: label,
+    measure: width - left * 2,
+    question: titleY + label * 2.25,
+    swatch: small ? Math.min(260, height * 0.34) : height * 0.385,
+    none: height * 0.845,
+    back: { x: width - left, y: height * 0.92 },
+    patches: {
+      x: width / 2,
+      y: height * (small ? 0.4 : 0.43),
+      step,
+      row: height * 0.19,
+      size: Math.min(step * 0.72, height * 0.113),
+    },
+  };
+}
 export function matchLayout(state: State, { words, link, sat, items, seat }: Sewing) {
-  const { width, height, small } = state.viewport;
   const { text: t, lang } = state;
-  const center = width / 2,
-    left = small ? 20 : width * 0.16;
-  const titleSize = small ? Math.min(41, (width - 44) / textWidth(t.matchT, 1, 0.02)) : Math.min(68, width * 0.055);
-  const label = small ? 19 : 24;
-  const titleY = small ? 68 : height * 0.19;
-  words("mt", t.matchT, center, titleY, titleSize, {
-    align: "mid",
-    ...sat(titleSize, lang === "zh" ? 0.034 : 0.052),
+  const plan = planMatch(state),
+    { left, title, text: label } = plan,
+    { step, size } = plan.patches;
+  words("mt", t.matchT, title.x, title.y, title.size, {
+    ...(title.align ? { align: title.align } : {}),
+    ...sat(title.size, lang === "zh" ? 0.034 : 0.052),
     id: "matchT",
     pad: 0,
   });
-  words("mp", t.matchP, left, titleY + label * 2.25, label, { max: width - left * 2, id: "matchP", pad: 0 });
-  link("swatch", t.swatch, left, small ? Math.min(260, height * 0.34) : height * 0.385, label);
+  words("mp", t.matchP, left, plan.question, label, { max: plan.measure, id: "matchP", pad: 0 });
+  link("swatch", t.swatch, left, plan.swatch, label);
   const pattern = swatch();
-  const columns = 4,
-    step = Math.min((width - 2 * left) / columns, height * 0.23);
-  const size = Math.min(step * 0.72, height * 0.113);
-  const base = small ? height * 0.4 : height * 0.43;
   for (const [index, { x: cx, y: cy }] of patches.entries()) {
     const id = `patch${index + 1}`,
-      x = center + (step * cx) / 24,
-      y = base + Math.floor(index / columns) * height * 0.19;
+      x = plan.patches.x + (step * cx) / 24,
+      y = plan.patches.y + Math.floor(index / 4) * plan.patches.row;
     const chosen = state.match === index + 1;
     const scale = size / 16.8;
     items.push({
@@ -144,7 +247,8 @@ export function matchLayout(state: State, { words, link, sat, items, seat }: Sew
     const button = seat(id, x - step * 0.47, y - 9, step * 0.94, size + 52, fill(t.patch, { i: index + 1 }));
     button.setAttribute("aria-pressed", String(chosen));
   }
-  link("patch8", t.noneMatch, left, height * 0.845, label, { on: state.match === 8 });
-  if (state.matched) link("forget", t.forget, left, height * 0.92, label);
-  link("back", t.back, width - left, height * 0.92, label, { align: "right" });
+  link("patch8", t.noneMatch, left, plan.none, label, { on: state.match === 8 });
+  element("patch8").setAttribute("aria-pressed", String(state.match === 8));
+  if (state.matched) link("forget", t.forget, left, plan.back.y, label);
+  link("back", t.back, plan.back.x, plan.back.y, label, { align: "right" });
 }
