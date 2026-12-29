@@ -1,5 +1,5 @@
 import type { StitchRun } from "../stage/batch.ts";
-import { CREAM, INK, NAVY, running, sewLine, sewPatch, textWidth, wrap } from "../stage/lettering.ts";
+import { CREAM, INK, NAVY, running, SUN, sewLine, sewPatch, textWidth, wrap } from "../stage/lettering.ts";
 import { homeLayout } from "./home.ts";
 import { matchLayout, tape } from "./other.ts";
 import { element, highContrast, input, type State } from "./state.ts";
@@ -11,7 +11,8 @@ interface Style {
   max?: number;
   lh?: number;
   snap?: boolean;
-  col?: string;
+  col?: string | undefined;
+  night?: string;
   delay?: number;
   dur?: number;
   thread?: number;
@@ -26,7 +27,10 @@ function sewing(S: State) {
   const zh = S.lang === "zh",
     t = S.text,
     used = new Set<string>(),
-    items: StitchRun[] = [];
+    items: StitchRun[] = [],
+    tape = S.view === "gap",
+    // The yellow tape keeps its dark thread, while words on the cloth turn pale with the night.
+    ground = tape ? INK : undefined;
   const { home, world: toWorld } = S.viewport;
   const sat = (size: number, width: number) => ({
     satin: true,
@@ -54,7 +58,7 @@ function sewing(S: State) {
     items.push({
       key,
       snap: o.snap,
-      col: o.col,
+      col: o.col ?? ground,
       satin: o.satin,
       thread: th,
       delay: o.delay,
@@ -69,7 +73,7 @@ function sewing(S: State) {
     if (o.under)
       items.push({
         key: `${key}-u`,
-        col: o.col,
+        col: o.col ?? ground,
         thread: Math.max(1.5, size * 0.075),
         delay: 0.1,
         hash: [x0, y, w, size, o.under],
@@ -78,7 +82,7 @@ function sewing(S: State) {
     if (o.under && (S.hot === o.id || o.on))
       items.push({
         key: `${key}-hot`,
-        col: o.col,
+        col: o.col ?? ground,
         thread: Math.max(1.8, size * 0.1),
         dur: 0.22,
         hash: [x0, y, w, size],
@@ -123,6 +127,7 @@ function sewing(S: State) {
     items.push({
       key: `${id}-pad`,
       col: NAVY,
+      night: tape ? NAVY : SUN,
       satin: true,
       thread: th,
       dur: 0.7,
@@ -132,6 +137,7 @@ function sewing(S: State) {
     items.push({
       key: `${id}-word`,
       col: CREAM,
+      night: tape ? CREAM : NAVY,
       satin: true,
       thread: Math.max(1.7, size * 0.062),
       delay: 0.25,
@@ -161,11 +167,13 @@ function sewing(S: State) {
       const e = seat(`lc${i}`, px - 3, py - 3, w + 6, h + 6, t.cloth[i]);
       e.style.fontSize = `${size}px`;
       const sz = Math.min(Math.max(18, size), (w - 12) / textWidth(t.cloth[i], 1, 0.015));
-      words(`cn${i}`, t.cloth[i], px + w / 2, py + h / 2 + size * 0.33, sz, { align: "mid" });
+      words(`cn${i}`, t.cloth[i], px + w / 2, py + h / 2 + size * 0.33, sz, {
+        align: "mid",
+        col: on ? undefined : INK,
+      });
       if (on)
         items.push({
           key: "con",
-          col: INK,
           thread: 2.4,
           dur: 0.5,
           hash: [i, px, py],
@@ -214,6 +222,9 @@ export function layout(S: State, quick: boolean) {
   document.documentElement.lang = S.lang === "zh" ? "zh-CN" : "en";
   document.title = S.text.brand;
   element("lang").setAttribute("aria-label", S.text.langLabel);
+  element("lang").lang = S.lang === "zh" ? "en" : "zh-CN";
+  const { dye, deep } = S.dyes[S.cloth];
+  document.querySelector<HTMLMetaElement>("meta[name=theme-color]")!.content = S.gaps.length ? deep : dye;
   S.dyes.forEach((_, i) => {
     input(`c${i}`).checked = i === (S.pending?.kind === "predict" ? S.pending.cloth : S.cloth);
     element(`lc${i}`).title = S.text.full[i];

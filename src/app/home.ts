@@ -1,11 +1,24 @@
-import { textWidth } from "../stage/lettering.ts";
+import { running, textWidth } from "../stage/lettering.ts";
 import { working } from "./files.ts";
 import type { Sewing } from "./layout.ts";
 import { input, type State } from "./state.ts";
 import { fill, mm, num } from "./words.ts";
+
+/** A basted line that shows where the needle wants to go. */
+function pathForNeedle({ x0, y0, x1, y1 }: State["track"], needle: number, head: number, out: number[]) {
+  const length = Math.hypot(x1 - x0, y1 - y0),
+    dx = (x1 - x0) / length,
+    dy = (y1 - y0) / length;
+  const end = length + needle * 0.72,
+    tipX = x0 + dx * end,
+    tipY = y0 + dy * end;
+  running(x0 + dx * needle, y0 + dy * needle, tipX, tipY, head * 1.3, head * 1.1, out);
+  for (const side of [-1, 1])
+    out.push(tipX, tipY, tipX - dx * head * 1.6 - dy * head * side, tipY - dy * head * 1.6 + dx * head * side);
+}
 export function homeLayout(S: State, kit: Sewing) {
   const { width: W, height: H, home, screenX: sx, screenY: sy, small, unit: u } = S.viewport;
-  const { seat, words, holes, link, satinButton, clothSet, sat } = kit;
+  const { seat, words, holes, link, satinButton, clothSet, sat, items } = kit;
   const { text: t, view, gaps } = S,
     zh = S.lang === "zh",
     mending = S.wantMend !== S.mend;
@@ -21,7 +34,9 @@ export function homeLayout(S: State, kit: Sewing) {
           : gaps.length
             ? t.opened
             : S.sewn && S.pull > 0.9
-              ? t.closed
+              ? S.looking
+                ? t.looking
+                : t.closed
               : t.solid;
     if (!small) {
       const big = 122 * u,
@@ -42,7 +57,7 @@ export function homeLayout(S: State, kit: Sewing) {
         id: "honest",
         pad: 0,
         max: 236 * u,
-        lh: 25 * u,
+        lh: Math.max(21, 25 * u),
       });
       const rx = W - 44 * u,
         ls = 22 * Math.max(0.95, u);
@@ -99,6 +114,15 @@ export function homeLayout(S: State, kit: Sewing) {
       words("honest", S.matched ? t.yours : t.guess, 20, H - 15, 18, { id: "honest", pad: 0, max: W - 40 });
       seat("full", 0, 0, 1, 1, t.full[S.cloth]);
     }
+    if (!sew && S.want < 0.04 && !S.dip)
+      items.push({
+        key: "path",
+        thread: small ? 1.7 : 2.2 * Math.max(0.9, u),
+        delay: 0.9,
+        dur: 0.8,
+        hash: [S.track],
+        make: (out) => pathForNeedle(S.track, small ? 78 : 128 * u, small ? 5 : 8 * u, out),
+      });
     const r = input("pull");
     r.value = String(Math.round((sew ? (S.record ?? 0) / S.design.move.length : S.want) * 100));
     r.setAttribute("aria-label", sew ? t.progress : t.pull);
@@ -146,7 +170,18 @@ export function homeLayout(S: State, kit: Sewing) {
     if (S.mended && n && S.mend === 1 && !small) y -= 68;
     size = Math.min(size, (small ? W * 0.56 : 320 * u) / (textWidth(String(n), 1, 0.02) + 0.86));
 
-    if ((S.mended && !S.firstMend) || (!S.mended && !n && S.pull > 0.97 && S.want === 1)) {
+    if (!S.mended && !n && S.pull > 0.97 && S.want === 1) {
+      if (S.looking) return;
+      const cx = count(x, y, size, 0);
+      words("gaps", t.gaps, cx + size * 0.06, y, size * 0.26, { thread: size * 0.024 });
+      seat("count", x, y - size * 0.8, cx - x + size * 0.7, size * 0.9, `0 ${t.gaps}`).style.fontSize = "20px";
+      words("clear", t.clear, x, y + ls * 1.7, ls, {
+        id: "widest",
+        pad: 0,
+        max: small ? W * 0.52 : 262 * u,
+        lh: ls * 1.36,
+      });
+    } else if (S.mended && !S.firstMend) {
       const left = n && S.mended && S.mend === 1;
       const L = small ? 22 : 30 * u;
       const headline = left
@@ -158,7 +193,7 @@ export function homeLayout(S: State, kit: Sewing) {
           : t.none;
       const heading = Math.min(L * 1.5, (small ? W * 0.52 : 325 * u) / textWidth(headline, 1, 0.02));
 
-      const row = small ? (S.result ? H - (left ? 381 : 349) : y) : y - size * 0.56;
+      const row = small ? (S.result ? H - (left && H >= 800 ? 392 : 349) : y) : y - size * 0.56;
       words("none", headline, x, row, heading, {
         ...sat(heading, zh ? 0.034 : 0.05),
         id: n && !S.mendRun ? "see" : "count",
@@ -167,23 +202,31 @@ export function homeLayout(S: State, kit: Sewing) {
         pad: 0,
       });
       if (!S.result) return;
-      words(
-        "moved",
-        fill(t.moved, { n: num(S.result.moved), d: mm(S.result.furthest) }),
-        x,
-        row + (small ? 34 : ls * 1.8),
-        small ? 18 : ls * 0.92,
-        { id: "moved", pad: 0, max: small ? W * 0.53 : 346 * u, lh: small ? 21 : ls * 1.32 },
-      );
-      if (left)
-        words("advice", t.advice, x, row + (small ? 86 : ls * 3.65), 18, {
+      const moved = S.result.moved ? fill(t.moved, { n: num(S.result.moved), d: mm(S.result.furthest) }) : t.unmoved;
+      const short = small && H < 800 && left;
+      let below = row + (small ? 34 : ls * 2.15);
+      if (short) seat("moved", 0, 0, 1, 1, moved);
+      else {
+        const lh = small ? 21 : ls * 1.32;
+        const box = words("moved", moved, x, below, small ? 18 : ls * 0.92, {
+          id: "moved",
+          pad: 0,
+          max: small ? W * 0.53 : 346 * u,
+          lh,
+        });
+        below += box.h + (small ? 7 : ls * 0.45);
+      }
+      let by = small ? H - 231 : y + ls * 1.3;
+      if (left) {
+        const box = words("advice", t.advice, x, below, 18, {
           id: "widest",
           pad: 0,
           max: small ? W * 0.59 : 320 * u,
           lh: 21,
         });
-      const by = small ? H - 231 : y + ls * 1.3 + (left ? 84 : 0),
-        a = link("before", t.before, x, by, ls, { on: S.wantMend < 0.5 });
+        if (!small) by = Math.max(by + 66, box.y + box.h + ls * 1.9);
+      }
+      const a = link("before", t.before, x, by, ls, { on: S.wantMend < 0.5 });
       link("after", t.after, a.x + a.w + 30 * u, by, ls, { on: S.wantMend > 0.5 });
       satinButton("save", t.save, x, by + ls * 1.25, bw, bh, zh ? bs : bs * 0.88);
     } else if (n) {

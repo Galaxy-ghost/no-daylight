@@ -1,10 +1,11 @@
 // ---------- shaders ----------
 const COMMON = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform vec2 uView; uniform vec3 uCam; uniform float uTime, uRoom, uPull, uUni, uDpr;
+uniform vec2 uView; uniform vec3 uCam; uniform float uTime, uQuiet, uPull, uUni, uDpr;
 uniform vec4 uTail; uniform vec4 uSimMap; uniform sampler2D uSim, uPuck;
 uniform vec4 uPuckRect; uniform vec3 uPuckAmp; uniform vec4 uGrab[2];
 uniform vec3 uKey; uniform vec2 uSun;
+uniform vec2 uDusk; uniform vec3 uDawn; // how far the dark has run from the thread and how far it can, then the mend's x, its width, what dark it leaves
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -13,10 +14,13 @@ float pullAt(vec2 w){
   float t=distance(w,uTail.xy)/uTail.z;
   float x=clamp((uPull*(1.+uTail.w)-t)/uTail.w,0.,1.);
   return x*x*(3.-2.*x)*(1.-uUni)+uPull*uUni; }
+float nightAt(vec2 w){
+  float x=clamp((uDusk.x*1.6-distance(w,uTail.xy)/uDusk.y)/.6,0.,1.);
+  return x*x*(3.-2.*x)*mix(uDawn.z,1.,smoothstep(uDawn.x-uDawn.y,uDawn.x+uDawn.y,w.x)); }
 vec4 simAt(vec2 r){ return texture(uSim,((r+uSimMap.x)/uSimMap.y+.5)/uSimMap.zw); }
-float puckH(vec2 w,float flat_){
+float puckH(vec2 w,float drawn){
   vec4 t=texture(uPuck,(w-uPuckRect.xy)/uPuckRect.zw);
-  return ((t.r*uPuckAmp.x+t.g*uPuckAmp.y)*pullAt(w)*(1.-.85*flat_)+t.b*uPuckAmp.z); }
+  return ((t.r*uPuckAmp.x+t.g*uPuckAmp.y)*drawn+t.b*uPuckAmp.z); }
 // folds that run back from a point where the cloth is being tugged
 float foldH(vec2 r){
   float h=0.;
@@ -28,9 +32,10 @@ float foldH(vec2 r){
   }
   return h; }
 vec2 slope(vec2 w,vec2 r,float flat_){
-  float e=.42;
-  vec2 g=vec2(puckH(w+vec2(e,0),flat_)-puckH(w-vec2(e,0),flat_),puckH(w+vec2(0,e),flat_)-puckH(w-vec2(0,e),flat_))/(2.*e);
-  g+=vec2(foldH(r+vec2(3,0))-foldH(r-vec2(3,0)),foldH(r+vec2(0,3))-foldH(r-vec2(0,3)))/6.;
+  float e=.42, drawn=pullAt(w)*(1.-.85*flat_);
+  vec2 g=vec2(puckH(w+vec2(e,0),drawn)-puckH(w-vec2(e,0),drawn),puckH(w+vec2(0,e),drawn)-puckH(w-vec2(0,e),drawn))/(2.*e);
+  if(max(dot(uGrab[0].zw,uGrab[0].zw),dot(uGrab[1].zw,uGrab[1].zw))>.25)
+    g+=vec2(foldH(r+vec2(3,0))-foldH(r-vec2(3,0)),foldH(r+vec2(0,3))-foldH(r-vec2(0,3)))/6.;
   return g; }
 vec2 deform(vec2 r){ vec4 s=simAt(r); vec2 c=(r-uView*vec2(.5,.45))/max(uView.x,uView.y); return r+s.xy+c*s.z*.12; }
 `;
@@ -64,19 +69,19 @@ float yarnMM(int t){ return t==0?.45:t==1?.6:t==2?.5:.84; }
 export const CLOTH_VS =
   COMMON +
   `
-layout(location=0) in vec2 aGrid; out vec2 vR; out vec3 vN; out float vFlat;
+layout(location=0) in vec2 aGrid; out vec2 vR; out vec3 vN; out float vFlat, vDark;
 void main(){
   vec2 r=aGrid*(uView+2.*uSimMap.x)-uSimMap.x;
   vec4 s=simAt(r); float e=uSimMap.y;
   float gx=simAt(r+vec2(e,0)).z-simAt(r-vec2(e,0)).z, gy=simAt(r+vec2(0,e)).z-simAt(r-vec2(0,e)).z;
-  vR=r; vN=vec3(gx,gy,0.)/(2.*e); vFlat=s.w;
+  vR=r; vN=vec3(gx,gy,0.)/(2.*e); vFlat=s.w; vDark=nightAt((r-uView*.5)/uCam.z+uCam.xy);
   vec2 p=deform(r)/uView*2.-1.; gl_Position=vec4(p.x,-p.y,0,1); }`;
 export const CLOTH_FS =
   COMMON +
   WEAVE +
   `
-in vec2 vR; in vec3 vN; in float vFlat;
-uniform vec3 uDyeA,uDyeB; uniform int uTypeA,uTypeB; uniform vec4 uDip; // origin mm, radius, softness
+in vec2 vR; in vec3 vN; in float vFlat, vDark;
+uniform vec3 uDyeA,uDyeB,uDeepA,uDeepB; uniform int uTypeA,uTypeB; uniform vec4 uDip; // origin mm, radius, softness
 uniform sampler2D uGapA,uGapB; uniform vec4 uGapRectA; uniform float uMendX,uMendW,uGapGain,uSunI;
 layout(location=0) out vec4 c0; layout(location=1) out vec4 c1; layout(location=2) out vec4 c2;
 vec2 wv(vec2 w,int t,float px,out vec2 g){
@@ -90,7 +95,8 @@ void main(){
   vec2 ga,gb,wa=vec2(0),wb=vec2(0); ga=gb=vec2(0);
   if(k<.999) wa=wv(w,uTypeA,px,ga); if(k>.001) wb=wv(w,uTypeB,px,gb);
   vec2 W=mix(wa,wb,k), gw=mix(ga,gb,k);
-  vec3 dye=mix(uDyeA,uDyeB,k); dye*=1.-.35*k*(1.-smoothstep(0.,uDip.w*3.,dipD)); // wet edge
+  float dark=vDark;
+  vec3 dye=mix(uDyeA,uDyeB,k), lit=dye/max(max(dye.r,dye.g),dye.b); dye=mix(dye,mix(uDeepA,uDeepB,k),dark); dye*=1.-.35*k*(1.-smoothstep(0.,uDip.w*3.,dipD)); // wet edge
   dye*=.96+.08*noise(w*vec2(.35,2.4))*noise(w*vec2(3.1,.4));
   vec2 g=slope(w,vR,vFlat)+vN.xy;
   vec3 N=normalize(vec3(-(g*1.5+gw*.55),1.));
@@ -99,24 +105,24 @@ void main(){
   float thick=1./(1.+1.3*dot(g,g));
   float p=pullAt(w);
   vec2 uv=(w-uGapRectA.xy)/uGapRectA.zw;
-  vec4 gB=texture(uGapB,uv); vec2 mk=mix(texture(uGapA,uv).rg,gB.rg,k);
+  vec4 gB=texture(uGapB,uv); vec2 mk=smoothstep(.12,.5,mix(texture(uGapA,uv).rg,gB.rg,k));
   float md=1.-smoothstep(uMendX-uMendW,uMendX,w.x);
   float open_=mix(mk.r,mk.g,md)*p*uGapGain*mix(1.,smoothstep(gB.b+.10,gB.b+.22,uPull),uUni*step(uPull,.999));
   // surface light from the room, then light that came through from the window behind
-  c0=vec4(dye*(.10+.46*pow(d,1.7))*(.72+.4*W.x)+mix(dye,vec3(1.),.5)*.34*pow(max(d-1.,0.),1.2),1);
+  c0=vec4((dye*(.10+.46*pow(d,1.7))*(.72+.4*W.x)+mix(dye,vec3(1.),.5)*.34*pow(max(d-1.,0.),1.2))*exp(-dark),1);
   c1=vec4(0);
-  vec3 thru=dye*sun*(.42+.30*W.x+.75*W.y)*thick*.80*(.55+.45*d);
+  vec3 thru=dye*sun*(.42+.30*W.x+.75*W.y)*thick*.80*(.55+.45*d)*exp(-.55*dark);
   float sunG=.55+1.0*exp(-dot(vR-uSun,vR-uSun)/(uView.x*uView.x*.06+uView.y*uView.y*.05));
-  vec3 day=mix(dye/max(max(dye.r,dye.g),dye.b),vec3(1.,.95,.82),.62);
-  thru+=day*open_*sunG*(1.7+6.5*W.y+1.2*W.x);
+  vec3 day=mix(lit,vec3(1.,.95,.82),.62);
+  thru+=day*open_*mix(sunG,1.1+.5*sunG,dark)*(1.7+6.5*W.y+1.2*W.x);
   c2=vec4(thru,1); }`;
 export const THREAD_VS =
   COMMON +
   `
 layout(location=0) in vec2 aC; layout(location=1) in vec4 aSeg; layout(location=2) in float aLift;
-layout(location=3) in vec4 aCol; layout(location=4) in vec3 aMisc; layout(location=5) in vec2 aT;
+layout(location=3) in vec4 aCol; layout(location=4) in vec3 aMisc; layout(location=5) in vec2 aT; layout(location=6) in vec4 aNight;
 out vec2 vP; out vec2 vDim; flat out vec3 vAlb; flat out vec2 vDir; flat out float vSeed; flat out int vMat; flat out float vLift; out vec2 vG;
-flat out vec2 vSh;
+flat out vec2 vSh; flat out float vRoom;
 void main(){
   float gr=clamp((uTime-aT.x)/.10,0.,1.), un=clamp((uTime-aT.y)/.12,0.,1.);
   vMat=int(aMisc.z+.5);
@@ -131,14 +137,15 @@ void main(){
   float soft=hw*.5+lift*.3;
   float m=soft*2.2+1.5+abs(vSh.y), me=(vMat==0?soft*1.2+abs(vSh.x)+1.5:hw+soft*2.2+abs(vSh.x)+1.5);
   vP=vec2(mix(-me,L+me,aC.y),aC.x*(hw+m)); vDim=vec2(L,hw);
-  vAlb=pow(aCol.rgb,vec3(2.2)); vDir=d; vSeed=aMisc.y;
+  float dark=nightAt(a); vRoom=1.-uQuiet*dark;
+  vAlb=pow(mix(aCol.rgb,aNight.rgb,smoothstep(.26,.38,dark)),vec3(2.2)); vDir=d; vSeed=aMisc.y;
   vec2 mid=mix(a,b,aC.y); vec2 rm=mix(ra,rb,aC.y); vec4 s=simAt(rm); float e=uSimMap.y;
   vG=slope(mid,rm,s.w)+vec2(simAt(rm+vec2(e,0)).z-simAt(rm-vec2(e,0)).z,simAt(rm+vec2(0,e)).z-simAt(rm-vec2(0,e)).z)/(2.*e);
   vec2 p=(mix(sa,sb,aC.y)+d*(vP.x-L*aC.y)+n*vP.y - vec2(0,lift*.35))/(uView*uDpr)*2.-1.; gl_Position=vec4(p.x,-p.y,0,1); }`;
 export const THREAD_FS =
   COMMON +
   `
-in vec2 vP; in vec2 vDim; flat in vec3 vAlb; flat in vec2 vDir; flat in float vSeed; flat in int vMat; flat in float vLift; in vec2 vG; flat in vec2 vSh;
+in vec2 vP; in vec2 vDim; flat in vec3 vAlb; flat in vec2 vDir; flat in float vSeed; flat in int vMat; flat in float vLift; in vec2 vG; flat in vec2 vSh; flat in float vRoom;
 layout(location=0) out vec4 c0; layout(location=1) out vec4 c1; layout(location=2) out vec4 c2;
 float sd(vec2 p,float L,float hw){
   if(vMat==0) return max(abs(p.y)-hw,max(-p.x,p.x-L));
@@ -167,7 +174,7 @@ void main(){
     vec3 N=normalize(vec3(n2*v*1.1,nz+.12)); float s=dot(N,uKey);
     if(vMat==4 && length(p)<hw*1.02){ vec2 q=p/hw; N=normalize(vec3(vDir*q.x+n2*q.y,sqrt(max(1.-dot(q,q),0.))+.05));
       col=alb*(.35+.8*max(dot(N,uKey),0.))+pow(max(dot(N,H),0.),70.)*1.2; }
-    else { float band=.5+.5*sin(v*3.4+.9+dot(vDir,uKey.xy)*2.); col=vec3(.62,.66,.72)*(.10+.95*band*band)+pow(max(dot(N,H),0.),40.)*1.1; alb=vec3(.4); }
+    else { float band=.5+.5*sin(v*3.4+.9+dot(vDir,uKey.xy)*2.); col=vec3(.62,.66,.72)*(.10+.95*band*band)+pow(max(dot(N,H),0.),40.)*1.1+vec3(1.,.97,.9)*1.8*exp(-pow((p.x/L-vSeed)*8.,2.)); alb=vec3(.4); } // the seed carries a glint along the steel
   } else {
     float lod=smoothstep(2.2,5.5,hw), fine=smoothstep(7.,16.,hw);
     float xu=(p.x+(vMat==2?vSeed*uDpr:vSeed*40.))/hw;
@@ -189,7 +196,7 @@ void main(){
     alb*=.90+.20*fract(vSeed*7.31)+fib*.45;
     col=alb*(.16+1.02*df)*ao+(alb*1.1+vec3(.15,.17,.21)*(.25+alb))*(spec+sheen)*1.6*mix(1.,.5,dive)*(1.-.5*groove*lod);
   }
-  c0=vec4(col*cov*(vMat==0?uRoom:1.),cov+(1.-cov)*sh);
+  c0=vec4(col*cov*(vMat<3?vRoom:1.),cov+(1.-cov)*sh);
   c1=vec4(alb*cov,cov);
   c2=vec4(0,0,0,clamp(1.05-e,0.,1.)*step(.001,cov+clamp(1.05-e,0.,1.))); }`;
 export const PATCH_VS =
@@ -227,6 +234,7 @@ void main(){
     float d=max(dot(N,uKey),0.)/uKey.z;
     col=dye*(.16+.62*pow(d,1.4))*(.72+.4*a.x)*(1.+.25*uLive); tr=dye*(.10+.22*a.y+.1*a.x);
   }
+  col*=1.-uQuiet*nightAt((vR-uView*.5)/uCam.z+uCam.xy);
   c0=vec4(col*cov,cov+(1.-cov)*sh); c1=vec4(dye*cov,cov); c2=vec4(tr*cov,cov); }`;
 export const QUAD_VS = `#version 300 es
 layout(location=0) in vec2 aQ; out vec2 vUv; void main(){ vUv=aQ; gl_Position=vec4(aQ*2.-1.,0,1); }`;
@@ -245,18 +253,18 @@ void main(){ vec3 s=texture(uT,vUv).rgb*4.; vec2 h=uPx;
   s+=texture(uT,vUv+h).rgb+texture(uT,vUv-h).rgb+texture(uT,vUv+h*vec2(1,-1)).rgb+texture(uT,vUv-h*vec2(1,-1)).rgb;
   o=vec4(s/16.*uK,uK); }`;
 export const FINAL_FS = `#version 300 es
-precision highp float; in vec2 vUv; uniform sampler2D uC0,uC1,uC2,uB0,uB1; uniform float uFlood, uExposure; uniform vec2 uOrigin; out vec4 o;
+precision highp float; in vec2 vUv; uniform sampler2D uC0,uC1,uC2,uB0,uB1; uniform float uFlood, uExposure, uSpill; uniform vec2 uOrigin; out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 void main(){
   vec3 surf=texture(uC0,vUv).rgb, thru=texture(uC2,vUv).rgb; vec4 alb=texture(uC1,vUv);
   vec3 near=texture(uB1,vUv).rgb, air=texture(uB0,vUv).rgb;
-  vec3 c=surf+thru+near*(alb.rgb*2.6+.05*alb.a)+air*.34;
+  vec3 c=surf+thru+near*(alb.rgb*2.6+.05*alb.a)*(1.+.8*uSpill)+air*(.34+.25*uSpill)+near*.55*uSpill;
   c*=uExposure; vec3 x=max(c-.62,0.); c=min(c,vec3(.62))+.38*(1.-exp(-x/.42));
   c=mix(12.92*c,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c));
   if(uFlood > 0.){
     vec2 size=vec2(textureSize(uC0,0));
     float dist=length((vUv-uOrigin)*size)/length(size);
-    float glow=1.-smoothstep(uFlood*1.55-.52,uFlood*1.55,dist);
-    c=mix(c,vec3(1.),glow);
+    float rim=uFlood*(length(max(uOrigin,1.-uOrigin)*size)/length(size)+.5), glow=1.-smoothstep(rim-.5,rim,dist);
+    c=mix(c,vec3(1.,.982,.95),glow);
   }
   o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1); }`;

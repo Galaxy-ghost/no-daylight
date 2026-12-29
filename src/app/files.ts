@@ -6,7 +6,6 @@ import { Embroidery } from "../stage/geometry.ts";
 import { endDive, labelDive, liftOut } from "./depth.ts";
 import { compare, go, pullTo } from "./movement.ts";
 import { calm, dyeFor, element, type Request, type Source, type State } from "./state.ts";
-import { fill } from "./words.ts";
 
 const { twill, jersey, fleece, tearaway } = cloths;
 const fabrics = [twill, jersey, fleece, tearaway];
@@ -115,7 +114,7 @@ export async function predict(state: State, source: Source, cloth: number, origi
     state.playing = false;
     state.dynamic = state.dirty = true;
     if (!initial || newFile) go(state, "home", newFile || state.view === "home");
-    if (initial && !newFile && !state.armed && !calm.matches) state.inviteAt = state.now + 2.8;
+    if (initial && !newFile && !state.armed && !calm.matches) state.waitingSince = state.now;
     else if (newFile) {
       state.pull = 0;
       pullTo(state, 1, 3);
@@ -202,7 +201,5 @@ export function save(state: State, patches: boolean) {
   }
 }
 export function working(state: State) {
-  return state.pending?.kind === "predict"
-    ? fill(state.text.work, { f: state.text.cloth[state.pending.cloth] })
-    : state.text.mending;
+  return state.pending?.kind === "predict" ? state.text.work : state.text.mending;
 }

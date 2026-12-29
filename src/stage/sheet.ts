@@ -135,7 +135,11 @@ export class Rope {
     }
     this.ready = true;
   }
-  step(ax: number, ay: number, bx: number, by: number, len: number, weight: number, floor: number) {
+  pluck(speed: number) {
+    const last = this.count - 1;
+    for (let i = 1; i < last; i++) this.py[i] += Math.sin((i / last) * Math.PI) * speed;
+  }
+  step(ax: number, ay: number, bx: number, by: number, len: number, weight: number, taut: number, floor: number) {
     const { count: n, x, y, px, py } = this,
       seg = len / (n - 1);
     for (let i = 1; i < n - 1; i++) {
@@ -145,6 +149,9 @@ export class Rope {
       py[i] = y[i];
       x[i] += vx;
       y[i] += vy + weight;
+      const share = i / (n - 1);
+      x[i] += (ax + (bx - ax) * share - x[i]) * taut;
+      y[i] += (ay + (by - ay) * share - y[i]) * taut;
       if (y[i] > floor) {
         y[i] = floor;
         px[i] = x[i] - vx * 0.4;

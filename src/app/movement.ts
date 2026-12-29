@@ -2,6 +2,22 @@ import { clamp, ease, mix } from "../stage/camera.ts";
 import { seamX } from "../stage/geometry.ts";
 import { calm, type State, type View } from "./state.ts";
 
+/** Seconds between two tugs, and how long to wait for a hand before the thread pulls itself. */
+const TUG_EVERY = 3.1;
+const PATIENCE = 10.5;
+
+/** The needle asks to be pulled: it draws its thread tight, the cloth gives, and it lets go. */
+function tug(waited: number) {
+  const time = (waited - 0.9) % TUG_EVERY;
+  if (waited < 0.9 || time > 2) return 0;
+  return time < 1 ? 0.2 * ease(clamp(time / 0.75)) : 0.2 * Math.exp((1 - time) * 6) * Math.cos((time - 1) * 9);
+}
+/** The needle keeps still for a hand that reaches for it. */
+function handNear({ hand, needle }: State) {
+  const x = (needle.x0 + needle.x1) / 2,
+    y = (needle.y0 + needle.y1) / 2;
+  return hand.over && Math.hypot(hand.x - x, hand.y - y) < 170;
+}
 export function pullTo(state: State, value: number, duration: number) {
   state.want = value;
   state.auto = duration && !calm.matches ? { start: state.pull, time: 0, duration } : null;
@@ -85,7 +101,8 @@ export function advance(state: State, dt: number) {
     state.note = "";
     state.dirty = true;
   }
-  if (!state.armed && state.now >= state.inviteAt && state.view === "home") {
+  const waited = state.now - state.waitingSince;
+  if (!state.armed && waited >= PATIENCE && state.view === "home") {
     state.armed = true;
     pullTo(state, 1, 4.2);
   }
@@ -102,10 +119,15 @@ export function advance(state: State, dt: number) {
     const t = auto.time;
     state.goal = mix(auto.start, state.want, clamp(ease(t) + Math.sin(t * 46) * 0.006 * Math.sin(t * Math.PI)));
     if (t === 1) state.auto = null;
-  } else state.goal = state.want;
+  } else if (!state.beckoning) state.goal = state.want;
+  else if (!calm.matches && !handNear(state)) state.goal = Math.max(0, tug(waited));
   if (state.record === null) {
     const difference = state.goal - state.pull;
-    if (Math.abs(difference) > (state.holding ? 0.011 : 0.001)) state.slip = true;
+    // A held thread sticks in the cloth and then gives, more so the tighter it is.
+    if (!state.slip && Math.abs(difference) > (state.holding ? mix(0.01, 0.028, state.pull) : 0.001)) {
+      state.slip = true;
+      if (state.holding && !calm.matches) state.rope.pluck(1.5 + state.pull * 3);
+    }
     if (state.slip || !state.holding) {
       state.pull += difference * Math.min(1, dt * (state.holding ? mix(16, 9, state.pull) : 13));
       if (Math.abs(state.goal - state.pull) < 0.0012) {
@@ -149,7 +171,7 @@ export function advance(state: State, dt: number) {
       state.countAt = state.now;
       state.dirty = true;
     }
-  } else if (state.now - state.countAt > 0.13 && state.view === "home") {
+  } else if (state.now - state.countAt > 0.4 && state.view === "home") {
     const description = [state.gaps.length, state.sewn, state.pull === 1, state.mend === 1].join("|");
     if (state.counted !== description) {
       state.counted = description;

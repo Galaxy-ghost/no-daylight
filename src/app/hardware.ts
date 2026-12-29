@@ -1,24 +1,25 @@
 import { rgb } from "../stage/batch.ts";
-import { clamp, mix } from "../stage/camera.ts";
+import { clamp, ease, mix } from "../stage/camera.ts";
 import { pinDirection, SEAM_WIDTH, seamX } from "../stage/geometry.ts";
-import { INK, SUN } from "../stage/lettering.ts";
+import { INK, PALE, SUN } from "../stage/lettering.ts";
 import { calm, type State } from "./state.ts";
 export function hardware(S: State, dt: number, dp: number) {
-  const { viewport, sheet, rope, hand, grab, drags, track, misc, sampler, now, sun } = S;
+  const { viewport, sheet, rope, hand, grab, drags, track, misc, sampler, now } = S;
   const { width: W, height: H, home, camera: cam, unit, small, screenX: sx, screenY: sy } = viewport;
   const posNow = S.art.positions;
   // needle and pulled thread
   const inSew = S.view === "sew",
-    tn = inSew ? (S.record ?? 0) / S.design.move.length : S.pull,
-    over = clamp((S.goal ?? 0) - S.pull, -0.2, 0.2);
+    // The needle stays in the hand, and the cloth follows it.
+    tn = inSew ? (S.record ?? 0) / S.design.move.length : S.goal,
+    over = clamp(S.goal - S.pull, -0.2, 0.2),
+    slack = 1 - ease(clamp(tn / 0.16));
 
-  const nx = mix(track.x0, track.x1, tn + over * 0.35),
+  const nx = mix(track.x0, track.x1, tn),
     ny = mix(track.y0, track.y1, tn) + (S.lift || 0);
   const ti = 2 * S.design.tail,
     ax0 = (posNow[ti] - home.x) * home.scale + W / 2,
     ay0 = (posNow[ti + 1] - home.y) * home.scale + H / 2,
     dd = Math.hypot(nx - ax0, ny - ay0);
-  const idle = !calm.matches && !S.armed && S.pull === 0 ? Math.max(0, Math.sin(now * 1.2)) ** 12 * 10 : 0;
   if (!rope.ready) rope.reset(ax0, ay0, nx, ny);
   S.simDebt += dt * 60;
   const steps = Math.min(3, Math.floor(S.simDebt));
@@ -51,10 +52,11 @@ export function hardware(S: State, dt: number, dp: number) {
     rope.step(
       ax0,
       ay0,
-      nx + idle,
-      ny - idle * 0.3,
-      mix(Math.hypot(track.x0 - ax0, track.y0 - ay0) + (small ? 60 : 64), dd * 1.001, Math.min(1, tn * 1.02)),
-      0.6 * (1 - tn) + 0.03,
+      nx,
+      ny,
+      mix(dd * 1.001, Math.hypot(track.x0 - ax0, track.y0 - ay0) + (small ? 60 : 64), slack),
+      0.57 * slack + 0.03,
+      0.14 * (1 - slack),
       H - 14,
     );
   }
@@ -62,14 +64,17 @@ export function hardware(S: State, dt: number, dp: number) {
   const tx = nx - ax0,
     ty = ny - ay0,
     tl = Math.hypot(tx, ty) || 1,
-    ten = inSew ? 0 : (S.pull * 16 + Math.abs(over) * 160) * (cam.scale / home.scale > 3 ? 0 : 1);
+    ten = inSew ? 0 : (S.pull * 18 + Math.abs(over) * 260) * (cam.scale / home.scale > 3 ? 0 : 1);
   S.tug = [sx(posNow[ti]), sy(posNow[ti + 1]), (tx / tl) * ten, (ty / tl) * ten];
   // hardware: rope, needle, pins, seam
   const B = misc;
   let n = 0;
   const w = (x: number, y: number) => S.viewport.world(x, y, home),
     tw = (small ? 3 : 4.2 * unit) / home.scale,
-    inkC = rgb(INK);
+    inkC = rgb(INK),
+    pale = rgb(PALE),
+    steel = [200, 205, 215],
+    sunny = rgb(SUN);
   if (S.view !== "match") {
     let run = -S.pull * 240;
     for (let i = 0; i < rope.count - 1; i++) {
@@ -77,7 +82,7 @@ export function hardware(S: State, dt: number, dp: number) {
         b = w(rope.x[i + 1], rope.y[i + 1]),
         up = Math.min(1, i / 5) * 0.55;
       B.put(n, a[0], a[1], b[0], b[1], up);
-      B.look(n++, inkC, tw, run, 2);
+      B.look(n++, inkC, pale, tw, run, 2);
       run += Math.hypot(rope.x[i + 1] - rope.x[i], rope.y[i + 1] - rope.y[i]);
     }
     const k = rope.count - 1;
@@ -108,38 +113,48 @@ export function hardware(S: State, dt: number, dp: number) {
         S.needlePoint[1] - bob / cam.scale,
         1.2 + bob * 0.2,
       );
-      B.look(n++, [200, 205, 215], (6.5 * Math.max(0.8, unit)) / cam.scale, 0.3, 3);
+      B.look(n++, steel, steel, (6.5 * Math.max(0.8, unit)) / cam.scale, 2, 3);
     }
     const needle = { x0: ex, y0: ey, x1: ex + Math.cos(ang) * nl, y1: ey + Math.sin(ang) * nl };
     S.needle = needle;
     const a = w(needle.x0, needle.y0),
       b = w(needle.x1, needle.y1);
     B.put(n, a[0], a[1], b[0], b[1], S.holding ? 1.5 : 0.6);
-    B.look(n++, [200, 205, 215], (small ? 7 : 10.5 * unit) / home.scale, 0.3, 3);
+    B.look(
+      n++,
+      steel,
+      steel,
+      (small ? 7 : 10.5 * unit) / home.scale,
+      S.beckoning && !calm.matches ? ((now * 0.6) % 1.9) - 0.2 : 2,
+      3,
+    );
   }
   S.seamHead = null;
   if (S.mended && S.want > 0.5 && (S.view === "home" || S.view === "gap")) {
-    const X = Math.min(
+    // Sizes are for a design about as big as a hand, and shrink with a smaller one.
+    const size = Math.min(1, 9 / home.scale),
+      X = Math.min(
         Math.max(seamX(S.design.box, S.mend) - SEAM_WIDTH / 2, S.design.box[0] - 0.6),
+        S.design.box[2] + 2.4 * size,
         (W - 22 - W / 2) / home.scale + home.x,
       ),
       [a, b] = S.design.silhouette(X),
-      y0 = a - 2,
-      y1 = b + 4,
-      d = 2.6,
-      g = 1.5;
+      y0 = a - 2 * size,
+      y1 = b + 4 * size,
+      d = 2.6 * size,
+      g = 1.5 * size;
     S.seamY = S.seamY ? [mix(S.seamY[0], y0, 0.2), mix(S.seamY[1], y1, 0.2)] : [y0, y1];
     const [u0, u1] = S.seamY,
       m = Math.min(700, Math.max(1, Math.round((u1 - u0) / (d + g))));
     for (let i = 0; i < m; i++) {
       const y = u0 + ((u1 - u0) * i) / m;
       B.put(n, X, y, X + Math.sin(i * 2.1) * 0.12, y + d, 0.15);
-      B.look(n++, rgb(SUN), (0.75 * 9) / Math.max(9, home.scale), (i * 0.37) % 1, 1);
+      B.look(n++, sunny, sunny, (0.75 * 9) / Math.max(9, home.scale), (i * 0.37) % 1, 1);
     }
     if (S.view === "home") {
-      B.put(n, X, u1 + 2.2, X, u1 - 9, 0.9);
-      B.look(n++, rgb(SUN), (small ? 26 : 28) / home.scale, 0.2, 4);
-      S.seamHead = [sx(X), sy(u1 + 2.2)];
+      B.put(n, X, u1 + 2.2 * size, X, u1 - 9 * size, 0.9);
+      B.look(n++, sunny, sunny, (small ? 26 : 28) / home.scale, 0.2, 4);
+      S.seamHead = [sx(X), sy(u1 + 2.2 * size)];
     }
   }
   if (S.view === "gap" && S.activeGap) {
@@ -155,32 +170,12 @@ export function hardware(S: State, dt: number, dp: number) {
         dy = normalY * q + normalX * sw,
         l = Math.hypot(dx, dy);
       B.put(n, tx + (dx / l) * L, ty + (dy / l) * L, tx, ty, 0.35);
-      B.look(n++, q > 0 ? [255, 210, 31] : [255, 255, 255], 19 / s, 0.1, 4);
+      const head = q > 0 ? sunny : [255, 255, 255];
+      B.look(n++, head, head, 19 / s, 0.1, 4);
     }
   }
   B.count = n;
   B.sendDyn();
   B.sendStat();
   sampler.send(now);
-  S.night = S.pull * (1 - S.mend);
-  const target = 1 + S.night * 0.07;
-  S.exposure = mix(S.exposure, target, calm.matches ? 1 : Math.min(1, dt * 2));
-  // the window behind the cloth drifts, and leans toward the hand
-  const rx = W * (0.52 + 0.17 * Math.sin(now * 0.13 + 0.6)),
-    ry = H * (0.42 + 0.12 * Math.sin(now * 0.17));
-  const lx = hand.over ? mix(rx, hand.x, 0.55) : rx,
-    ly = hand.over ? mix(ry, hand.y, 0.55) : ry;
-  if (!sun[0]) {
-    sun[0] = lx;
-    sun[1] = ly;
-  }
-  if (!calm.matches) {
-    sun[0] += (lx - sun[0]) * Math.min(1, dt * 2.2);
-    sun[1] += (ly - sun[1]) * Math.min(1, dt * 2.2);
-  }
-  const a = -2.27 + (sun[0] / W - 0.5) * 0.9,
-    e = 0.82;
-  const key = [Math.cos(a) * e * 0.8, Math.sin(a) * e * 0.8, 0];
-  S.key = key;
-  key[2] = Math.sqrt(1 - key[0] ** 2 - key[1] ** 2);
 }

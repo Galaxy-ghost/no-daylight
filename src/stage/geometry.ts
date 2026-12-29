@@ -1,4 +1,4 @@
-import type { Gap, Mend, Prediction } from "../cloth/index.ts";
+import { type Gap, gapCell, type Mend, type Prediction } from "../cloth/index.ts";
 import { type Design, Move, sewnBox } from "../design/design.ts";
 import { Batch, rgb } from "./batch.ts";
 import { type Bounds, clamp, ease, mix, type Point } from "./camera.ts";
@@ -102,7 +102,7 @@ export class Embroidery {
     this.visible = stitches.length;
     const batch = new Batch(graphics, this.visible);
     batch.count = this.visible;
-    for (let i = 0; i < batch.count; i++) batch.look(i, colours[i], THREAD_MM, (i * 0.618) % 1, 0);
+    for (let i = 0; i < batch.count; i++) batch.look(i, colours[i], colours[i], THREAD_MM, (i * 0.618) % 1, 0);
     batch.sendStat();
     this.batch = batch;
     const { data, w, h, rect } = puckerField(design);
@@ -203,14 +203,18 @@ export class Embroidery {
 
 // The window is behind each opening. The moving thread itself cuts the light off.
 function transmit(grid: Grid, pixels: Uint8Array, gaps: Gap[], channel: number) {
-  const margin = Math.max(1, Math.round(0.18 * grid.r));
+  // Each cell spreads over its neighbours so that together they have a smooth edge, and add up to 1 inside.
+  const radius = Math.max(1.6 * gapCell * grid.r, 1),
+    share = (3 * (gapCell * grid.r) ** 2) / (Math.PI * radius ** 2);
   for (const { cells } of gaps) {
     for (let i = 0; i < cells.length; i += 2) {
-      const px = Math.floor((cells[i] - grid.x) * grid.r),
-        py = Math.floor((cells[i + 1] - grid.y) * grid.r);
-      for (let row = Math.max(0, py - margin); row <= Math.min(grid.h - 1, py + margin); row++) {
-        for (let col = Math.max(0, px - margin); col <= Math.min(grid.w - 1, px + margin); col++) {
-          pixels[(row * grid.w + col) * 3 + channel] = 255;
+      const x = (cells[i] - grid.x) * grid.r - 0.5,
+        y = (cells[i + 1] - grid.y) * grid.r - 0.5;
+      for (let row = Math.max(0, Math.ceil(y - radius)); row <= Math.min(grid.h - 1, y + radius); row++) {
+        for (let col = Math.max(0, Math.ceil(x - radius)); col <= Math.min(grid.w - 1, x + radius); col++) {
+          const near = Math.max(0, 1 - ((col - x) ** 2 + (row - y) ** 2) / radius ** 2),
+            at = (row * grid.w + col) * 3 + channel;
+          pixels[at] = Math.min(255, pixels[at] + Math.round(255 * share * near * near));
         }
       }
     }

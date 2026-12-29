@@ -2,6 +2,7 @@ import { openLoom } from "../cloth/index.ts";
 import { clamp, Viewport } from "../stage/camera.ts";
 import { makeGL } from "../stage/gl.ts";
 import { actions } from "./actions.ts";
+import { daylight } from "./daylight.ts";
 import { drawDepth, prepareDive } from "./depth.ts";
 import { predict, readMatch, sample } from "./files.ts";
 import { gestures } from "./hand.ts";
@@ -16,6 +17,7 @@ const canvas = document.querySelector("canvas")!,
 const message = element("message");
 function stop(text: string) {
   message.hidden = false;
+  document.documentElement.lang = language() === "zh" ? "zh-CN" : "en";
   message.textContent = text;
   main.hidden = true;
 }
@@ -105,9 +107,11 @@ async function start(previous: State | null) {
     last = ms;
     state.now += dt;
     const delta = advance(state, dt);
-    if (state.dirty) layout(state, calm.matches);
+    // The tape stays as it was while the eye is on its way through a gap.
+    if (state.dirty && !(state.depth && state.view === "gap")) layout(state, calm.matches);
     if (!state.note && element("notice").textContent) element("notice").textContent = "";
     hardware(state, dt, delta);
+    daylight(state, dt);
     if (!drawDepth(state, dt)) state.renderer.draw(state);
     if (!lastFrameDrawn) {
       lastFrameDrawn = true;
