@@ -23,7 +23,7 @@ export class Viewport {
   home: Camera;
   camera: Camera;
   flight: Flight | null = null;
-  constructor(box: Bounds) {
+  constructor({ box, x, y, stitches }: { box: Bounds; x: Float32Array; y: Float32Array; stitches: Int32Array }) {
     const [left, top, right, bottom] = box;
     const width = Math.max(right - left, 1),
       height = Math.max(bottom - top, 1);
@@ -32,8 +32,20 @@ export class Viewport {
     const available = small
       ? Math.max(48, this.height - (this.height < 800 ? 371 : 415) - margin)
       : this.height * 0.745;
-    const scale = Math.min((small ? this.width - 26 : this.width * 0.615) / width, available / height, 46);
+    let scale = Math.min((small ? this.width - 26 : this.width * 0.615) / width, available / height, 46);
     const offset = margin + available / 2;
+    // Wide lower edges must clear the lettering and the controls sewn beside them.
+    const midX = (left + right) / 2,
+      midY = (top + bottom) / 2;
+    if (!small) {
+      const clearLeft = this.width / 2 - 425 * unit,
+        clearRight = this.width / 2 - 385 * unit;
+      for (const i of stitches) {
+        const below = offset + (y[i] - midY) * scale;
+        if (below > this.height - 370 * unit && x[i] < midX) scale = Math.min(scale, clearLeft / (midX - x[i]));
+        if (below > this.height * 0.425 && x[i] > midX) scale = Math.min(scale, clearRight / (x[i] - midX));
+      }
+    }
     this.home = { scale, x: (left + right) / 2, y: (top + bottom) / 2 + (this.height / 2 - offset) / scale };
     this.camera = { ...this.home };
   }

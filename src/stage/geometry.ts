@@ -31,7 +31,7 @@ export function geometry(design: Design) {
     if (move[i] !== Move.Sew) continue;
     stitches.push(i);
     colours.push(palette[colour]);
-    const score = y[i] + x[i] * 0.25;
+    const score = y[i] - Math.abs(x[i] - (left + (right - left) * 0.62)) * 0.25;
     if (score > best) {
       tail = i;
       best = score;

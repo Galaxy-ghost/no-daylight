@@ -235,10 +235,12 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
     patch(0);
     common(prog.thread);
     art.batch.draw();
+    gl.uniform1f(prog.thread.u.uRoom, 1);
     sampler.batch.draw();
     misc.draw();
     patch(1);
     common(prog.thread);
+    gl.uniform1f(prog.thread.u.uRoom, 1);
     sampler.top.draw();
     gl.disable(gl.BLEND);
     p = prog.down;

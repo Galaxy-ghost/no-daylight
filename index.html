@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>No Daylight</title>
+
+<meta name="theme-color" content="#ff3b86">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'self'">
+<link rel="stylesheet" href="./src/app/style.css">
+</head>
+<body>
+<canvas id="cloth" aria-hidden="true"></canvas>
+<main hidden>
+  <h1 id="title" data-seat>No Daylight</h1>
+  <p id="tag" data-seat></p>
+  <p id="status" data-seat role="status"></p>
+  <div id="pullBox" class="rail" data-seat><input id="pull" type="range" min="0" max="100" step="2" value="0"></div>
+  <button type="button" id="toscreen" data-seat></button><button type="button" id="tocloth" data-seat></button>
+  <p id="count" data-seat></p><p id="widest" data-seat></p><p id="moved" data-seat role="status"></p>
+  <button type="button" id="see" data-seat></button>
+  <p id="gapn" data-seat></p><p id="gapw" data-seat></p>
+  <button type="button" id="prev" data-seat></button><button type="button" id="next" data-seat></button><button type="button" id="whole" data-seat></button>
+  <button type="button" id="mend" data-seat></button>
+  <div id="seamBox" class="rail" data-seat><input id="seam" type="range" min="0" max="100" step="2" value="100"></div>
+  <button type="button" id="before" data-seat></button><button type="button" id="after" data-seat></button><button type="button" id="save" data-seat></button>
+  <button type="button" id="pause" data-seat></button><button type="button" id="stop" data-seat></button>
+  <div id="cloths" role="radiogroup">
+    <label for="c0" id="lc0" data-seat><input type="radio" name="cloth" id="c0"><span>Cloth</span></label>
+    <label for="c1" id="lc1" data-seat><input type="radio" name="cloth" id="c1"><span>Cloth</span></label>
+    <label for="c2" id="lc2" data-seat><input type="radio" name="cloth" id="c2"><span>Cloth</span></label>
+    <label for="c3" id="lc3" data-seat><input type="radio" name="cloth" id="c3"><span>Cloth</span></label>
+  </div>
+  <p id="full" data-seat></p><p id="honest" data-seat></p>
+  <button type="button" id="open" data-seat></button><button type="button" id="watch" data-seat></button><button type="button" id="match" data-seat></button><button type="button" id="lang" data-seat></button>
+  <h2 id="matchT" data-seat>Match my machine</h2><p id="matchP" data-seat role="status"></p><button type="button" id="swatch" data-seat></button>
+  <button type="button" id="compare" data-seat></button><button type="button" id="down" data-seat></button>
+  <button type="button" id="patch1" data-seat></button>
+  <button type="button" id="patch2" data-seat></button>
+  <button type="button" id="patch3" data-seat></button>
+  <button type="button" id="patch4" data-seat></button>
+  <button type="button" id="patch5" data-seat></button>
+  <button type="button" id="patch6" data-seat></button>
+  <button type="button" id="patch7" data-seat></button>
+  <button type="button" id="patch8" data-seat></button>
+  <button type="button" id="forget" data-seat></button><button type="button" id="back" data-seat></button>
+    <input id="file" type="file" accept=".dst,.pes,.exp,.jef" tabindex="-1" aria-hidden="true">
+</main>
+<div id="depth" hidden><button type="button" id="closeGap"></button><button type="button" id="up"></button></div>
+<div id="notice" role="status"></div>
+<div id="message" role="alert" hidden></div>
+<script type="module" src="./src/app/main.ts"></script>
+</body>
+</html>

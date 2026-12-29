@@ -195,7 +195,7 @@ void main(){
 export const PATCH_VS =
   COMMON +
   `
-layout(location=0) in vec2 aQ; uniform vec4 uBox; uniform vec2 uPad; out vec2 vQ; out vec2 vR; 
+layout(location=0) in vec2 aQ; uniform vec4 uBox; uniform vec2 uPad; out vec2 vQ; out vec2 vR;
 void main(){ vec2 r=mix(uBox.xy-uPad,uBox.zw+uPad,aQ); vQ=r-uBox.xy; vR=r; vec2 p=deform(r)/uView*2.-1.; gl_Position=vec4(p.x,-p.y,0,1); }`;
 export const PATCH_FS =
   COMMON +
