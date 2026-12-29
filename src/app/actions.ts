@@ -135,7 +135,7 @@ export function actions(state: State, signal: AbortSignal) {
         if (e.key === "Escape") liftOut(state, false);
         const look = state.depth.look;
         if (e.key.startsWith("Arrow")) {
-          const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 0.15 : -0.15;
+          const delta = e.key === "ArrowRight" || e.key === "ArrowUp" ? 0.15 : -0.15;
           const axis = e.key === "ArrowRight" || e.key === "ArrowLeft" ? "x" : "y";
           look[axis] = clamp(look[axis] + delta, -1, 1);
         }

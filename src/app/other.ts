@@ -23,7 +23,7 @@ export function tape(state: State, { seat, words, link, satinButton }: Sewing) {
   const remains = repaired && state.result?.after.gaps.some((g) => Math.hypot(g.x - gap.x, g.y - gap.y) < 1.5);
   const second = gap ? (remains ? t.still : fill(repaired ? t.shut : t.wide, { w: mm(gap.width) })) : "";
   const canMend = !!state.gaps.length && !state.mended;
-  const canDive = state.canDive && gap && !repaired && !state.mended && !state.pending;
+  const { canDive } = state;
   const size = twoRows ? 20 : Math.min(27, 25 * unit);
   const baseline = twoRows ? y + 60 : y + h - 40;
   const left = twoRows ? 20 : 40;

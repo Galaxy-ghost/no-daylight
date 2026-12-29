@@ -3,7 +3,7 @@ import { OpenError, openFile, writeFile } from "../formats/index.ts";
 import { moth } from "../samples/moth.ts";
 import { type Point, Viewport } from "../stage/camera.ts";
 import { Embroidery } from "../stage/geometry.ts";
-import { endDive, liftOut } from "./depth.ts";
+import { endDive, labelDive, liftOut } from "./depth.ts";
 import { compare, go, pullTo } from "./movement.ts";
 import { calm, dyeFor, element, type Request, type Source, type State } from "./state.ts";
 import { fill } from "./words.ts";
@@ -154,7 +154,10 @@ export async function mend(state: State) {
   if (!state.prediction || !state.fabric || state.result || state.pending) return;
   const job: Request = { kind: "mend", share: 0 };
   state.pending = job;
-  if (state.depth) element("closeGap").textContent = state.text.mending;
+  if (state.depth) {
+    labelDive("closeGap", state.text.mending);
+    element("up").toggleAttribute("disabled", true);
+  }
   state.armed = true;
   state.dirty = true;
   try {
@@ -176,6 +179,9 @@ export async function mend(state: State) {
       state.pending = null;
       notify(state, state.text.error);
     }
+  } finally {
+    element("up").toggleAttribute("disabled", false);
+    if (state.depth && !state.result) labelDive("closeGap", state.text.mend);
   }
 }
 export function save(state: State, patches: boolean) {

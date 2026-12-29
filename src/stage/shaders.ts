@@ -245,7 +245,7 @@ void main(){ vec3 s=texture(uT,vUv).rgb*4.; vec2 h=uPx;
   s+=texture(uT,vUv+h).rgb+texture(uT,vUv-h).rgb+texture(uT,vUv+h*vec2(1,-1)).rgb+texture(uT,vUv-h*vec2(1,-1)).rgb;
   o=vec4(s/16.*uK,uK); }`;
 export const FINAL_FS = `#version 300 es
-precision highp float; in vec2 vUv; uniform sampler2D uC0,uC1,uC2,uB0,uB1; uniform float uFlood, uExposure; out vec4 o;
+precision highp float; in vec2 vUv; uniform sampler2D uC0,uC1,uC2,uB0,uB1; uniform float uFlood, uExposure; uniform vec2 uOrigin; out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 void main(){
   vec3 surf=texture(uC0,vUv).rgb, thru=texture(uC2,vUv).rgb; vec4 alb=texture(uC1,vUv);
@@ -253,4 +253,10 @@ void main(){
   vec3 c=surf+thru+near*(alb.rgb*2.6+.05*alb.a)+air*.34;
   c*=uExposure; vec3 x=max(c-.62,0.); c=min(c,vec3(.62))+.38*(1.-exp(-x/.42));
   c=mix(12.92*c,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c));
-  o=vec4(mix(c,vec3(1.,.985,.96),uFlood)+(h(gl_FragCoord.xy)-.5)/255.,1); }`;
+  if(uFlood > 0.){
+    vec2 size=vec2(textureSize(uC0,0));
+    float dist=length((vUv-uOrigin)*size)/length(size);
+    float glow=1.-smoothstep(uFlood*1.55-.52,uFlood*1.55,dist);
+    c=mix(c,vec3(1.),glow);
+  }
+  o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1); }`;

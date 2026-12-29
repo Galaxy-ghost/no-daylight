@@ -1,6 +1,6 @@
 export function makeGL(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
-  if (!gl?.getExtension("EXT_color_buffer_float")) return null;
+  if (!gl) return null;
   const prog = (vs: string, fs: string) => {
     const p = gl.createProgram();
     for (const [t, s] of [

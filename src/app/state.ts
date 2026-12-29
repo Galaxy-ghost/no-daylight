@@ -11,6 +11,7 @@ import { language, WORDS } from "./words.ts";
 
 export const element = (id: string) => document.getElementById(id)!;
 export const input = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
+export const highContrast = matchMedia("(forced-colors: active)");
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export type View = "home" | "gap" | "sew" | "match";
 export type Source = OpenedFile & { name: string };
@@ -80,7 +81,7 @@ export class State implements Scene {
   gap = -1;
   tour: Gap[] = [];
   depth: Depth | null = null;
-  canDive = false;
+  dive: Dive | null = null;
   flood = 0;
   pull = 0;
   want = 0;
@@ -148,6 +149,9 @@ export class State implements Scene {
   }
   get activeGap() {
     return this.tour[this.gap];
+  }
+  get canDive() {
+    return !!this.dive && !!this.activeGap && this.activeGap.width >= 0.3 && !this.mended && !this.pending;
   }
   get sewn() {
     return this.want > 0.5 || this.pull > 0.5;

@@ -2,7 +2,7 @@ import type { StitchRun } from "../stage/batch.ts";
 import { CREAM, INK, NAVY, running, sewLine, sewPatch, textWidth, wrap } from "../stage/lettering.ts";
 import { homeLayout } from "./home.ts";
 import { matchLayout, tape } from "./other.ts";
-import { element, input, type State } from "./state.ts";
+import { element, highContrast, input, type State } from "./state.ts";
 
 interface Style {
   half?: number;
@@ -222,7 +222,7 @@ export function layout(S: State, quick: boolean) {
   element("cloths").setAttribute("aria-label", S.text.clothLabel);
   element("before").setAttribute("aria-pressed", String(S.wantMend < 0.5));
   element("after").setAttribute("aria-pressed", String(S.wantMend > 0.5));
-  S.sampler.set(view, items, target, width, height, S.now, quick);
+  S.sampler.set(view, highContrast.matches ? [] : items, target, width, height, S.now, quick);
   element("mend").toggleAttribute("disabled", !!S.pending);
   element("closeGap").toggleAttribute("disabled", !!S.pending);
 

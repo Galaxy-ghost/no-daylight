@@ -86,7 +86,7 @@ export function gestures(S: State, canvas: HTMLCanvasElement, signal: AbortSigna
       if (S.depth) {
         S.depth.look = {
           x: clamp((hand.x / innerWidth) * 2 - 1, -1, 1),
-          y: clamp((hand.y / innerHeight) * 2 - 1, -1, 1),
+          y: clamp(1 - (hand.y / innerHeight) * 2, -1, 1),
         };
         return;
       }

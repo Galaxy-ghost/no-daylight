@@ -1,14 +1,19 @@
 import { lin } from "../stage/batch.ts";
 import { clamp, ease } from "../stage/camera.ts";
-import type { CreateDive, DiveScene } from "../stage/dive/index.ts";
-import * as module from "../stage/dive/index.ts";
+import { createDive, type DiveScene } from "../stage/dive/index.ts";
+import { stitchLabel } from "../stage/label.ts";
 import { go } from "./movement.ts";
 import { calm, element, type State } from "./state.ts";
 
-const factory: CreateDive | undefined = Object.values(module).find(
-  (value): value is CreateDive => typeof value === "function",
-);
-export const hasDive = !!factory;
+export function prepareDive(state: State) {
+  try {
+    state.dive = createDive(state.graphics.gl);
+    state.dirty = true;
+  } catch {
+    // Rendering the view between threads needs floating-point colour buffers.
+    state.dive = null;
+  }
+}
 function scene(state: State): DiveScene {
   const { design, prediction, result, activeGap, dyes, cloth } = state;
   const mended = result?.after ?? prediction!;
@@ -24,30 +29,43 @@ function scene(state: State): DiveScene {
     },
   };
 }
+export function labelDive(id: "closeGap" | "up", text: string) {
+  const button = element(id);
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  const span = document.createElement("span");
+  span.textContent = text;
+  stitchLabel(canvas, text, id === "closeGap");
+  button.replaceChildren(span, canvas);
+}
 export function descend(state: State) {
-  if (!factory || state.depth || !state.canDive || !state.activeGap || state.mended || !state.prediction) return;
+  const { dive } = state;
+  if (!dive || state.depth || !state.canDive || !state.prediction) return;
   try {
-    const dive = factory(state.graphics.gl);
     dive.enter(scene(state));
     state.depth = { dive, phase: "enter", time: 0, look: { x: 0, y: 0 } };
     document.querySelector("main")!.inert = true;
-    element("closeGap").textContent = state.text.mend;
-    element("up").textContent = state.text.up;
+    labelDive("closeGap", state.text.mend);
+    labelDive("up", state.text.up);
   } catch {
-    state.canDive = false;
+    dive.dispose();
+    state.dive = null;
     state.dirty = true;
   }
 }
 export function liftOut(state: State, close: boolean) {
   if (!state.depth) return;
+  if (!close && (state.depth.phase === "close" || state.depth.phase === "leave" || state.pending)) return;
   if (close) state.depth.dive.enter(scene(state));
+  const { phase, time } = state.depth;
+  // Reverse from the same camera position if Escape interrupts the descent.
+  state.depth.time =
+    phase !== "enter" ? 0 : time < 0.55 ? 0.65 + 0.7 * (1 - time / 0.55) : 0.65 * (1 - (time - 0.55) / 0.9);
   state.depth.phase = close ? "close" : "leave";
-  state.depth.time = 0;
   element("depth").hidden = true;
 }
 export function endDive(state: State) {
   if (!state.depth) return;
-  state.depth.dive.dispose();
   state.depth = null;
   state.flood = 0;
   document.querySelector("main")!.inert = false;
@@ -72,8 +90,8 @@ export function drawDepth(state: State, dt: number) {
   }
   if (!entering && phase !== "inside" && t >= duration) {
     if (closing) {
+      if (state.mend !== 1) state.dynamic = state.dirty = true;
       state.mend = state.wantMend = 1;
-      state.dynamic = true;
     }
     state.flood = 1 - ease(clamp((t - duration) / 0.7));
     if (state.flood === 0) {

@@ -2,13 +2,13 @@ import { openLoom } from "../cloth/index.ts";
 import { clamp, Viewport } from "../stage/camera.ts";
 import { makeGL } from "../stage/gl.ts";
 import { actions } from "./actions.ts";
-import { drawDepth, hasDive } from "./depth.ts";
+import { drawDepth, prepareDive } from "./depth.ts";
 import { predict, readMatch, sample } from "./files.ts";
 import { gestures } from "./hand.ts";
 import { hardware } from "./hardware.ts";
 import { layout } from "./layout.ts";
 import { advance, go } from "./movement.ts";
-import { calm, element, type Source, State } from "./state.ts";
+import { calm, element, highContrast, State } from "./state.ts";
 import { language, WORDS } from "./words.ts";
 
 const canvas = document.querySelector("canvas")!,
@@ -19,19 +19,31 @@ function stop(text: string) {
   message.textContent = text;
   main.hidden = true;
 }
-async function start(source: Source | undefined, cloth: number) {
+async function start(previous: State | null) {
+  const cloth = previous?.cloth ?? 3;
   const text = WORDS[language()];
   const graphics = makeGL(canvas);
   if (!graphics) {
     stop(text.gpu);
     return;
   }
-  const state = new State(source ?? (await sample()), graphics, canvas, openLoom());
+  const state = new State(previous?.source ?? (await sample()), graphics, canvas, openLoom());
   state.cloth = cloth;
-  state.canDive = hasDive;
+  if (previous) {
+    state.lang = previous.lang;
+    state.prediction = previous.prediction;
+    state.fabric = previous.fabric;
+    state.match = previous.match;
+    state.result = previous.result;
+    state.mend = state.wantMend = previous.result ? previous.wantMend : 0;
+    state.pull = state.goal = state.want = previous.want;
+    if (state.prediction) state.art.illuminate(state.prediction, state.result);
+  }
+  previous = null;
   state.sampler.calm = calm.matches;
   const controller = new AbortController(),
     { signal } = controller;
+  let lastFrameDrawn = false;
   let last = 0,
     slow = 0,
     ratio = clamp(devicePixelRatio, 1.5, 2);
@@ -62,7 +74,7 @@ async function start(source: Source | undefined, cloth: number) {
       canvas.addEventListener(
         "webglcontextrestored",
         () => {
-          void start(state.source, state.cloth).catch(() => stop(state.text.gpu));
+          void start(state).catch(() => stop(state.text.gpu));
         },
         { once: true },
       );
@@ -70,6 +82,7 @@ async function start(source: Source | undefined, cloth: number) {
     { signal },
   );
   window.addEventListener("resize", resize, { signal });
+  highContrast.addEventListener("change", resize, { signal });
   calm.addEventListener(
     "change",
     () => {
@@ -84,7 +97,7 @@ async function start(source: Source | undefined, cloth: number) {
   layout(state, false);
   main.hidden = false;
   message.hidden = true;
-  void predict(state, state.source, cloth, [0, 0], readMatch(cloth));
+  if (!state.prediction) void predict(state, state.source, cloth, [0, 0], readMatch(cloth));
   function frame(ms: number) {
     if (signal.aborted) return;
     const elapsed = (ms - last) / 1000,
@@ -96,6 +109,10 @@ async function start(source: Source | undefined, cloth: number) {
     if (!state.note && element("notice").textContent) element("notice").textContent = "";
     hardware(state, dt, delta);
     if (!drawDepth(state, dt)) state.renderer.draw(state);
+    if (!lastFrameDrawn) {
+      lastFrameDrawn = true;
+      prepareDive(state);
+    }
     if (!document.hidden && ratio > 0.8 && elapsed < 0.12) {
       slow = elapsed > 0.024 ? slow + 1 : Math.max(0, slow - 0.34);
       if (slow > 35) {
@@ -108,4 +125,4 @@ async function start(source: Source | undefined, cloth: number) {
   }
   requestAnimationFrame(frame);
 }
-void start(undefined, 3).catch(() => stop(WORDS[language()].gpu));
+void start(null).catch(() => stop(WORDS[language()].gpu));

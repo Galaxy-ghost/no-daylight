@@ -30,6 +30,7 @@ export interface Scene {
   dyes: { dye: string; pucker: number[] }[];
   hot: string;
   flood: number;
+  activeGap?: { x: number; y: number };
   grab: { x: number; y: number; dx: number; dy: number };
   tug: number[];
   key: number[];
@@ -86,7 +87,9 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
       gl.drawBuffers(ts.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
       return f;
     };
-    const hdr = (a: number, b: number) => G.tex(gl.R11F_G11F_B10F, a, b, gl.RGB, gl.HALF_FLOAT, null);
+    const hdr = gl.getExtension("EXT_color_buffer_float")
+      ? (a: number, b: number) => G.tex(gl.R11F_G11F_B10F, a, b, gl.RGB, gl.HALF_FLOAT, null)
+      : (a: number, b: number) => G.tex(gl.RGBA8, a, b, gl.RGBA, gl.UNSIGNED_BYTE, null);
     const t = [hdr(w, h), G.tex(gl.RGBA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE, null), hdr(w, h)];
     if (fbo) gl.deleteFramebuffer(fbo.f);
     fbo = { t, f: make(t) };
@@ -282,6 +285,8 @@ export function renderer(G: Graphics, canvas: HTMLCanvasElement) {
     p = prog.final;
     gl.useProgram(p.p);
     gl.uniform1f(p.u.uFlood, flood);
+    const origin = scene.activeGap;
+    if (flood && origin) gl.uniform2f(p.u.uOrigin, sx(origin.x) / W, 1 - sy(origin.y) / H);
     gl.uniform1f(p.u.uExposure, exposure);
     (
       [
