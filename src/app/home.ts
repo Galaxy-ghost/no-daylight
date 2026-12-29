@@ -158,7 +158,7 @@ export function homeLayout(S: State, kit: Sewing) {
           : t.none;
       const heading = Math.min(L * 1.5, (small ? W * 0.52 : 325 * u) / textWidth(headline, 1, 0.02));
 
-      const row = small ? H - (left ? 381 : 349) : y - size * 0.56;
+      const row = small ? (S.result ? H - (left ? 381 : 349) : y) : y - size * 0.56;
       words("none", headline, x, row, heading, {
         ...sat(heading, zh ? 0.034 : 0.05),
         id: n && !S.mendRun ? "see" : "count",
