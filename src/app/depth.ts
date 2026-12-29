@@ -126,7 +126,7 @@ export function drawDepth(state: State, dt: number) {
       rush(state, depth.above, 1);
       go(state, "home", false);
     }
-    if (closing) state.flood = ease(light);
+    if (closing) state.flood = ease(light) ** 2;
     if (light === 0) {
       endDive(state);
       if (!closing) element("down").focus();

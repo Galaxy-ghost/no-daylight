@@ -45,8 +45,10 @@ export function daylight(state: State, dt: number) {
   // Close to a gap its light fills the eye, which shuts down until the loops of the cloth show in it.
   const close = clamp(Math.log(viewport.camera.scale / 10) / Math.log(3.5));
   state.exposure = 1 + 0.35 * open * (1 - close);
-  state.spill = 1.7 * open * (1 - 0.72 * close);
-  state.glow = 1 - 0.74 * close;
+  // A design drawn small has gaps a pixel or two wide, which would hardly spill.
+  const small = clamp((9 - viewport.camera.scale) / 5);
+  state.spill = 1.7 * open * (1 - 0.72 * close) * (1 + 0.6 * small);
+  state.glow = 1 - 0.55 * close;
 
   // the window behind the cloth drifts, and leans toward the hand
   const restX = width * (0.52 + 0.17 * Math.sin(state.now * 0.13 + 0.6)),

@@ -12,6 +12,12 @@ function tug(waited: number) {
   if (waited < 0.9 || time > 2) return 0;
   return time < 1 ? 0.2 * ease(clamp(time / 0.75)) : 0.2 * Math.exp((1 - time) * 6) * Math.cos((time - 1) * 9);
 }
+/** The needle keeps still for a hand that reaches for it. */
+function handNear({ hand, needle }: State) {
+  const x = (needle.x0 + needle.x1) / 2,
+    y = (needle.y0 + needle.y1) / 2;
+  return hand.over && Math.hypot(hand.x - x, hand.y - y) < 170;
+}
 export function pullTo(state: State, value: number, duration: number) {
   state.want = value;
   state.auto = duration && !calm.matches ? { start: state.pull, time: 0, duration } : null;
@@ -113,7 +119,8 @@ export function advance(state: State, dt: number) {
     const t = auto.time;
     state.goal = mix(auto.start, state.want, clamp(ease(t) + Math.sin(t * 46) * 0.006 * Math.sin(t * Math.PI)));
     if (t === 1) state.auto = null;
-  } else state.goal = state.beckoning && !calm.matches ? Math.max(0, tug(waited)) : state.want;
+  } else if (!state.beckoning) state.goal = state.want;
+  else if (!calm.matches && !handNear(state)) state.goal = Math.max(0, tug(waited));
   if (state.record === null) {
     const difference = state.goal - state.pull;
     // A held thread sticks in the cloth and then gives, more so the tighter it is.
