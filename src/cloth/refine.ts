@@ -16,11 +16,7 @@ function sensitive(p: Path, q: Path, open: Opening[]) {
       near[k] = near[k - 1] = near[k + 1] = near[k - box.columns] = near[k + box.columns] = 1;
     }
   }
-  let ix = 0,
-    iy = 0;
   for (let i = 1; i < p.x.length; i++) {
-    if (q.x[i] < q.x[ix]) ix = i;
-    if (q.y[i] < q.y[iy]) iy = i;
     if (p.move[i] !== Move.Sew) continue;
     paint(q.x[i - 1], q.y[i - 1], q.x[i], q.y[i], box, (id, x, y) => {
       if (near[id] && (Math.abs(x - Math.round(x)) < 0.006 || Math.abs(y - Math.round(y)) < 0.006)) {
@@ -29,9 +25,6 @@ function sensitive(p: Path, q: Path, open: Opening[]) {
       }
     });
   }
-  // These two points set the origin of the raster.
-  focus.add(ix);
-  focus.add(iy);
   return focus;
 }
 

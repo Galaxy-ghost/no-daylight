@@ -19,10 +19,13 @@ export function grid(p: Path, q: Path) {
     top = Math.min(top, p.y[i], q.y[i]);
     bottom = Math.max(bottom, p.y[i], q.y[i]);
   }
-  // Two millimetres of empty cloth surround both drawings.
+  // Two millimetres of empty cloth surround both drawings. The cells keep one fixed place on
+  // the machine's 0.1 mm grid, so a slit in the file looks the same however hard the cloth pulls.
+  // The quarter cell keeps needle points off the cell borders.
+  const before = (v: number) => (Math.floor(v / gapCell) - 0.25) * gapCell;
   return {
-    left: left - 2,
-    top: top - 2,
+    left: before(left - 2),
+    top: before(top - 2),
     columns: Math.ceil((right - left + 4) / gapCell / 32) * 32,
     rows: Math.ceil((bottom - top + 4) / gapCell),
   };
@@ -125,6 +128,13 @@ function clusters(open: Uint32Array, columns: number, minCells: number) {
   return groups;
 }
 
+// One open cell can be a slit of 0.12 mm or of 0.2 mm, depending on where it falls. Two side by
+// side in both directions are at least 0.2 mm of cloth.
+function hairline(group: number[], columns: number) {
+  const inside = new Set(group);
+  return !group.some((k) => inside.has(k + 1) && inside.has(k + columns) && inside.has(k + columns + 1));
+}
+
 function widest(group: number[], columns: number) {
   const inside = new Set(group);
   let at = group[0],
@@ -176,6 +186,27 @@ function borders(q: Path, object: Int32Array, cells: Float32Array) {
   return [...hits].filter(([, count]) => count >= 3).map(([id]) => id);
 }
 
+// The share of a gap with thread from two objects on opposite sides. An underlay that shows
+// past the frayed edge of its own fill has both on one side, and it is not a gap.
+function facing(q: Path, object: Int32Array, cells: Float32Array) {
+  let faced = 0,
+    seen = 0;
+  for (let j = 0; j < cells.length; j += 6) {
+    const sides = new Map<number, [number, number]>();
+    for (let i = 0; i < q.x.length; i++) {
+      const dx = q.x[i] - cells[j],
+        dy = q.y[i] - cells[j + 1];
+      if (q.move[i] !== Move.Sew || dx * dx + dy * dy > 1.44) continue;
+      const [x, y] = sides.get(object[i]) ?? [0, 0];
+      sides.set(object[i], [x + dx, y + dy]);
+    }
+    const directions = [...sides.values()];
+    if (directions.some(([ax, ay]) => directions.some(([bx, by]) => ax * bx + ay * by < 0))) faced++;
+    seen++;
+  }
+  return faced / seen;
+}
+
 export function gaps(p: Path, q: Path, object: Int32Array, minCells = 10, original?: Path): Opening[] {
   if (p.x.length < 6) return [];
   // A translation cannot separate two objects, even when it moves an existing
@@ -195,13 +226,14 @@ export function gaps(p: Path, q: Path, object: Int32Array, minCells = 10, origin
   for (let i = 0; i < now.length; i++) now[i] &= ~was[i];
   const out: Opening[] = [];
   for (const group of clusters(now, columns, minCells)) {
+    if (hairline(group, columns)) continue;
     const cells = new Float32Array(group.length * 2);
     for (const [i, k] of group.entries()) {
       cells[2 * i] = left + ((k % columns) + 0.5) * gapCell;
       cells[2 * i + 1] = top + (Math.floor(k / columns) + 0.5) * gapCell;
     }
     const objects = borders(q, object, cells);
-    if (objects.length < 2) continue;
+    if (objects.length < 2 || facing(q, object, cells) < 0.2) continue;
     const { at, width } = widest(group, columns);
     out.push({
       x: left + ((at % columns) + 0.5) * gapCell,

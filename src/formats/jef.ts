@@ -73,9 +73,11 @@ export function writeJef(design: Design) {
   bytes.set(new TextEncoder().encode(new Date().toISOString().replace(/\D/g, "").slice(0, 14)), 8);
   put(24, colours.length);
   put(28, data.length / 2);
-  const { width, height } = bounds(design);
-  const x = Math.ceil(width / 2),
-    y = Math.ceil(height / 2);
+  // The hoop is centred on the point where the needle starts, so each side has its own reach.
+  const { left, top, right, bottom } = bounds(design);
+  const reach = [-left, -top, right, bottom].map((side) => Math.max(0, side));
+  const x = Math.max(reach[0], reach[2]),
+    y = Math.max(reach[1], reach[3]);
   const hoops = [
     [250, 250, 1],
     [550, 550, 0],
@@ -84,18 +86,14 @@ export function writeJef(design: Design) {
     [1000, 1000, 4],
   ];
   put(32, hoops.find(([w, h]) => x <= w && y <= h)?.[2] ?? 4);
-  function distances(offset: number, dx: number, dy: number) {
-    const fits = dx >= 0 && dy >= 0;
-    for (const edge of [offset, offset + 8]) {
-      put(edge, fits ? dx : -1);
-      put(edge + 4, fits ? dy : -1);
-    }
+  for (const [i, side] of reach.entries()) put(36 + i * 4, side);
+  function margins(offset: number, w: number, h: number) {
+    for (const [i, side] of reach.entries()) put(offset + i * 4, x <= w && y <= h ? (i % 2 ? h : w) - side : -1);
   }
-  distances(36, x, y);
-  distances(52, 550 - x, 550 - y);
-  distances(68, 250 - x, 250 - y);
-  distances(84, 700 - x, 1000 - y);
-  distances(100, 700 - x, 1000 - y);
+  margins(52, 550, 550);
+  margins(68, 250, 250);
+  margins(84, 700, 1000);
+  margins(100, 700, 1000);
   colours.forEach((index, i) => {
     put(116 + i * 4, index);
     put(116 + (colours.length + i) * 4, 13);
