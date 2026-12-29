@@ -40,13 +40,15 @@ export function inspector(p: Path) {
   function inspect(q: Path) {
     const map = cover(q);
     let bare = 0,
-      lower = 0;
+      lower = 0,
+      wrong = 0;
     for (let j = 0; j < base.length; j++) {
       const hole = dist[j] > 10 && !map[j];
       if (hole) bare++;
       if (map[j] > 0 && base[j] > map[j]) lower++;
+      if (map[j] && map[j] !== base[j]) wrong++;
     }
-    return { bare: bare / 400, lower: lower / 400 };
+    return { bare: bare / 400, lower: lower / 400, wrong: wrong / 400 };
   }
   return inspect;
 }

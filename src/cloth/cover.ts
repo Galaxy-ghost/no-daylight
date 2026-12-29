@@ -13,8 +13,10 @@ export function surface(p: Path) {
     if (p.move[i] === Move.Colour) colour++;
     colours[i] = colour;
   }
-  function draw(q: Path, owner: Int32Array) {
+  function draw(q: Path, owner: Uint16Array | Uint32Array) {
     owner.fill(0);
+    const ox = new Float64Array(17),
+      oy = new Float64Array(17);
     for (let i = 1; i < p.x.length; i++) {
       if (p.move[i] !== Move.Sew) continue;
       const x = q.x[i - 1],
@@ -25,18 +27,23 @@ export function surface(p: Path) {
       if (len <= 0.05) continue;
       const n = Math.ceil(len / 0.03);
       for (let j = 0; j <= 16; j++) {
-        const o = j * (0.46 / 16) - 0.23,
-          ox = (-dy / len) * o,
-          oy = (dx / len) * o;
-        for (let k = 0; k <= n; k++) {
-          const t = k / n;
-          owner[cell(x + dx * t + ox, y + dy * t + oy)] = i;
-        }
+        const o = j * (0.46 / 16) - 0.23;
+        ox[j] = (-dy / len) * o;
+        oy[j] = (dx / len) * o;
+      }
+      for (let k = 0; k <= n; k++) {
+        const t = k / n,
+          a = x + dx * t,
+          b = y + dy * t;
+        for (let j = 0; j <= 16; j++) owner[cell(a + ox[j], b + oy[j])] = i;
       }
     }
   }
-  const before = new Int32Array(w * h),
-    after = new Int32Array(w * h);
+  // The fine grid has four times as many cells as the gap map.
+  // Each owner only needs to hold a record index.
+  const Owner = p.x.length <= 65536 ? Uint16Array : Uint32Array;
+  const before = new Owner(w * h),
+    after = new Owner(w * h);
   draw(p, before);
   const owner = (x: number, y: number) => before[cell(x, y)];
   const neighbours = [-1, 1, w, -w, w + 1, w - 1, -w + 1, -w - 1];
@@ -55,5 +62,12 @@ export function surface(p: Path) {
     }
     return bad;
   }
-  return { owner, inspect };
+  function wrong(q: Path) {
+    draw(q, after);
+    let cells = 0;
+    for (let j = 0; j < before.length; j++)
+      if (after[j] && (!before[j] || colours[after[j]] !== colours[before[j]])) cells++;
+    return cells / 400;
+  }
+  return { owner, inspect, wrong };
 }
