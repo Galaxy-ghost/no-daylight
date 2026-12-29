@@ -36,3 +36,5 @@ export interface Dive {
 }
 
 export type CreateDive = (gl: WebGL2RenderingContext) => Dive;
+
+export { createDive } from "./dive.ts";
