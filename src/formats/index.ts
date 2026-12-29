@@ -1,4 +1,8 @@
 import type { Design } from "../design/design.ts";
+import { readDst, writeDst } from "./dst.ts";
+import { readExp, writeExp } from "./exp.ts";
+import { isJef, readJef, writeJef } from "./jef.ts";
+import { readPes, writePes } from "./pes.ts";
 
 /** The machine formats the app opens and saves. */
 export type Format = "dst" | "pes" | "exp" | "jef";
@@ -19,12 +23,29 @@ export class OpenError extends Error {
   }
 }
 
+const readers = { dst: readDst, exp: readExp, jef: readJef, pes: readPes };
+const writers = { dst: writeDst, exp: writeExp, jef: writeJef, pes: writePes };
+
+function identify(bytes: Uint8Array, name: string): Format {
+  const signature = new TextDecoder().decode(bytes.subarray(0, 8));
+  if (signature.startsWith("#PES") || signature.startsWith("#PEC")) return "pes";
+  if (signature.startsWith("LA:")) return "dst";
+  if (isJef(bytes)) return "jef";
+  // Raw EXP has no magic or length field. Never guess it from arbitrary byte pairs.
+  const ext = name.split(".").pop()?.toLowerCase();
+  if (ext === "exp" || ext === "dst" || ext === "pes" || ext === "jef") return ext;
+  throw new OpenError("unknown-format");
+}
+
 /** Reads a machine file. The bytes decide the format where they can; the file name decides the rest. */
-export function openFile(_bytes: Uint8Array, _fileName: string): OpenedFile {
-  throw new Error("not written yet");
+export function openFile(bytes: Uint8Array, fileName: string): OpenedFile {
+  if (!bytes.length) throw new OpenError("empty");
+  const format = identify(bytes, fileName);
+  const design = readers[format](bytes, fileName.replace(/\.[^.]*$/, ""));
+  return { format, design };
 }
 
 /** Writes a machine file that a machine can sew. */
-export function writeFile(_design: Design, _format: Format): Uint8Array {
-  throw new Error("not written yet");
+export function writeFile(design: Design, format: Format): Uint8Array {
+  return writers[format](design);
 }
