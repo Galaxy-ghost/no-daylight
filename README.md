@@ -30,17 +30,28 @@ No Daylight is free. It runs in your browser, and your files stay on your comput
 | Cloth | Gaps before | Gaps after | Stitches moved |
 | --- | --- | --- | --- |
 | Cotton twill | 0 | 0 | 0 |
-| T-shirt jersey | 8 | 0 | 413 |
-| Sweatshirt fleece | 8 | 0 | 608 |
-| Stretchy knit, tear-away | 19 | 2 | 1,025 |
+| T-shirt jersey | 8 | 0 | 1,206 |
+| Sweatshirt fleece | 8 | 0 | 1,514 |
+| Stretchy knit, tear-away | 18 | 3 | 1,926 |
 
 The moth has 9,484 stitches. No stitch moved more than 0.64 mm. A gap counts when it is at least 0.2 mm wide.
 
-No Daylight makes rows run further under the border next to them. It eases a border in by 0.5 mm at most. If a design has no gaps, it leaves every stitch alone. When moving stitches cannot close a gap, it tells you how many are left and suggests a cut-away stabiliser.
+## What it does to other people's files
+
+We drew the moth, so it is an easy test. We also tested 37 designs from public GitHub repositories. The engine was not tuned on them. They have 2,287 to 26,803 stitches.
+
+| Cloth | Designs with gaps | Gaps before | Gaps after | Bare cloth closed |
+| --- | --- | --- | --- | --- |
+| T-shirt jersey | 30 | 218 | 97 | 64% |
+| Sweatshirt fleece | 31 | 384 | 120 | 73% |
+
+On T-shirt jersey, 8 designs ended with no gaps, and 5 did not change. No design got worse.
+
+No Daylight makes rows run further under the border next to them, by 0.8 mm at most. It moves a border by 0.5 mm at most. If a design has no gaps, it leaves every stitch alone. When moving stitches cannot close a gap, it tells you how many are left and suggests a cut-away stabiliser.
 
 ## How far to trust it
 
-The prediction is a calculation. Nobody has checked it against sewn cloth yet. The four cloths use the [pull compensation ranges that Stitch Tuner publishes](https://stitchtuner.com/digitizing/pull-compensation). Your thread, tension, hoop and stabiliser will differ.
+The prediction is a calculation, and so are the numbers above. Nobody has checked them against sewn cloth yet. The four cloths use the [pull compensation ranges that Stitch Tuner publishes](https://stitchtuner.com/digitizing/pull-compensation). Your thread, tension, hoop and stabiliser will differ.
 
 You can match it to your machine. Press "Match my machine", save the seven patches, and sew them on your cloth. Hold them up to a window and choose the first patch that lets no light through. No Daylight then uses your cloth's own pull.
 
@@ -51,7 +62,7 @@ Sew a test piece before you sew an order.
 - It does not turn a picture into stitches.
 - It does not fix puckering, thread breaks, or designs with too many stitches.
 - It finds gaps between two shapes. It ignores open spaces that the design already has on screen.
-- It needs memory for large designs. A 300 x 200 mm design with 53,000 stitches takes about 650 MB and 20 seconds on a desktop computer. A phone may not manage it.
+- It needs memory for large designs. A 300 x 200 mm design with 45,000 stitches takes about 800 MB and 15 seconds on a laptop. A phone may not manage it.
 - It reads machine files. It does not read EMB, ART or other files that belong to one digitising program.
 
 ## Run it on your computer
