@@ -2,7 +2,7 @@ import { rgb } from "../stage/batch.ts";
 import { clamp, ease, mix } from "../stage/camera.ts";
 import { pinDirection, SEAM_WIDTH, seamX } from "../stage/geometry.ts";
 import { INK, PALE, SUN } from "../stage/lettering.ts";
-import { calm, type State } from "./state.ts";
+import { calm, element, type State } from "./state.ts";
 export function hardware(S: State, dt: number, dp: number) {
   const { viewport, sheet, rope, hand, grab, drags, track, misc, sampler, now } = S;
   const { width: W, height: H, home, camera: cam, unit, small, screenX: sx, screenY: sy } = viewport;
@@ -139,8 +139,13 @@ export function hardware(S: State, dt: number, dp: number) {
         (W - 22 - W / 2) / home.scale + home.x,
       ),
       [a, b] = S.design.silhouette(X),
-      y0 = a - 2 * size,
-      y1 = b + 4 * size,
+      // Past the design's edge the pin hangs below the links instead of over them.
+      crowded = !small && sx(X) + 14 > element("match").getBoundingClientRect().left,
+      drop = crowded
+        ? Math.max(0, (element("lang").getBoundingClientRect().bottom + 14 - sy(a - 2 * size)) / home.scale)
+        : 0,
+      y0 = a - 2 * size + drop,
+      y1 = b + 4 * size + drop,
       d = 2.6 * size,
       g = 1.5 * size;
     S.seamY = S.seamY ? [mix(S.seamY[0], y0, 0.2), mix(S.seamY[1], y1, 0.2)] : [y0, y1];

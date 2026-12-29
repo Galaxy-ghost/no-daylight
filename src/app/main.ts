@@ -22,7 +22,7 @@ function stop(text: string) {
   main.hidden = true;
 }
 async function start(previous: State | null) {
-  const cloth = previous?.cloth ?? 3;
+  const cloth = previous?.cloth ?? 1;
   const text = WORDS[language()];
   const graphics = makeGL(canvas);
   if (!graphics) {

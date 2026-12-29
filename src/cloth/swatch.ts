@@ -2,8 +2,9 @@ import { type Design, Move } from "../design/design.ts";
 import type { Cloth, Prediction } from "./index.ts";
 import { predict } from "./predict.ts";
 
-const patches = Array.from({ length: 7 }, (_, i) => ({
-  x: i < 4 ? 24 * i - 36 : 24 * (5 - i),
+/** Where the numbered patches lie, in millimetres. */
+export const patches = Array.from({ length: 7 }, (_, i) => ({
+  x: 24 * (i < 4 ? i - 1.5 : i - 5),
   y: i < 4 ? -13 : 9,
   overlap: i * 0.15,
 }));

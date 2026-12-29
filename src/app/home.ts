@@ -204,7 +204,8 @@ export function homeLayout(S: State, kit: Sewing) {
       if (!S.result) return;
       const moved = S.result.moved ? fill(t.moved, { n: num(S.result.moved), d: mm(S.result.furthest) }) : t.unmoved;
       const short = small && H < 800 && left;
-      let below = row + (small ? 34 : ls * 2.15);
+      let below = row + (small ? 34 : ls * 2.15),
+        bottom = 0;
       if (short) seat("moved", 0, 0, 1, 1, moved);
       else {
         const lh = small ? 21 : ls * 1.32;
@@ -215,8 +216,8 @@ export function homeLayout(S: State, kit: Sewing) {
           lh,
         });
         below += box.h + (small ? 7 : ls * 0.45);
+        bottom = box.y + box.h;
       }
-      let by = small ? H - 231 : y + ls * 1.3;
       if (left) {
         const box = words("advice", t.advice, x, below, 18, {
           id: "widest",
@@ -224,8 +225,9 @@ export function homeLayout(S: State, kit: Sewing) {
           max: small ? W * 0.59 : 320 * u,
           lh: 21,
         });
-        if (!small) by = Math.max(by + 66, box.y + box.h + ls * 1.9);
+        bottom = box.y + box.h;
       }
+      const by = small ? H - 231 : Math.max(y + ls * 1.3 + (left ? 66 : 0), bottom + ls * 1.9);
       const a = link("before", t.before, x, by, ls, { on: S.wantMend < 0.5 });
       link("after", t.after, a.x + a.w + 30 * u, by, ls, { on: S.wantMend > 0.5 });
       satinButton("save", t.save, x, by + ls * 1.25, bw, bh, zh ? bs : bs * 0.88);

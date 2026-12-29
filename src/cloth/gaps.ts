@@ -93,13 +93,15 @@ function grow(bits: Uint32Array, stride: number, radius: number, diamond: boolea
   return result;
 }
 
-function bare(p: Path, box: Grid) {
+/** The cells under thread, and the bare cells that thread encloses. */
+function survey(p: Path, box: Grid) {
   const ink = cover(p, box);
+  const enclosed = new Uint32Array(ink.length);
   const grown = grow(ink, box.columns / 32, 9, false);
   for (let i = 0; i < ink.length; i++) grown[i] = ~grown[i];
   const outside = grow(grown, box.columns / 32, 9, false);
-  for (let i = 0; i < ink.length; i++) ink[i] = ~(ink[i] | outside[i]);
-  return ink;
+  for (let i = 0; i < ink.length; i++) enclosed[i] = ~(ink[i] | outside[i]);
+  return { ink, enclosed };
 }
 
 function clusters(open: Uint32Array, columns: number, minCells: number) {
@@ -216,17 +218,25 @@ export function gaps(p: Path, q: Path, object: Int32Array, minCells = 10, origin
   if (q.x.every((x, i) => Math.abs(x - p.x[i] - tx) < 1e-6 && Math.abs(q.y[i] - p.y[i] - ty) < 1e-6)) return [];
   const box = grid(p, q);
   const { left, top, columns } = box;
-  const was = grow(bare(p, box), columns / 32, 5, true);
+  const { ink, enclosed } = survey(p, box);
+  const was = grow(enclosed, columns / 32, 5, true);
   if (original && original !== p) {
     // A newly opened hole in the machine file must not conceal a sewing defect.
-    const before = grow(bare(original, box), columns / 32, 5, true);
-    for (let i = 0; i < was.length; i++) was[i] &= before[i];
+    const first = survey(original, box);
+    const before = grow(first.enclosed, columns / 32, 5, true);
+    for (let i = 0; i < was.length; i++) {
+      was[i] &= before[i];
+      ink[i] |= first.ink[i];
+    }
   }
-  const now = bare(q, box);
+  const now = survey(q, box).enclosed;
   for (let i = 0; i < now.length; i++) now[i] &= ~was[i];
   const out: Opening[] = [];
   for (const group of clusters(now, columns, minCells)) {
     if (hairline(group, columns)) continue;
+    // Two parts that lean together can enclose cloth that was meant to show between them.
+    const meant = group.filter((k) => !(ink[k >>> 5] & (1 << (k & 31)))).length;
+    if (meant > group.length / 2) continue;
     const cells = new Float32Array(group.length * 2);
     for (const [i, k] of group.entries()) {
       cells[2 * i] = left + ((k % columns) + 0.5) * gapCell;

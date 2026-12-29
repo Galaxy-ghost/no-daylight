@@ -42,9 +42,9 @@ export type Depth = {
 };
 export const scraps: Dye[] = [
   { dye: "#c9e000", deep: "#4c5e00", pucker: [0.34, 0.16, 0.1] },
-  { dye: "#00c7b1", deep: "#005a5e", pucker: [0.42, 0.3, 0.12] },
+  { dye: "#ff3b86", deep: "#8a0a50", pucker: [0.42, 0.3, 0.12] },
   { dye: "#ff9412", deep: "#9c3204", pucker: [0.62, 0.16, 0.18] },
-  { dye: "#ff3b86", deep: "#8a0a50", pucker: [0.6, 0.46, 0.14] },
+  { dye: "#00c7b1", deep: "#005a5e", pucker: [0.6, 0.46, 0.14] },
 ];
 /** Dyes to change to when the threads would vanish against a cloth's own. */
 const spares = [
@@ -86,7 +86,7 @@ export class State implements Scene {
   prediction: Prediction | null = null;
   result: Mend | null = null;
   pending: Request | null = null;
-  cloth = 3;
+  cloth = 1;
   match: number | null = null;
   fabric: Cloth | null = null;
   reading = 0;

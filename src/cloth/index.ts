@@ -75,4 +75,4 @@ export { gapCell } from "./gaps.ts";
 export { openLoom } from "./loom.ts";
 export { mend } from "./mend.ts";
 export { cloths, predict } from "./predict.ts";
-export { clothFromSwatch, swatch } from "./swatch.ts";
+export { clothFromSwatch, patches, swatch } from "./swatch.ts";

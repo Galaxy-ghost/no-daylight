@@ -1,4 +1,4 @@
-import { swatch } from "../cloth/index.ts";
+import { patches, swatch } from "../cloth/index.ts";
 import { Move } from "../design/design.ts";
 import { INK, NAVY, running, textWidth } from "../stage/lettering.ts";
 import type { Sewing } from "./layout.ts";
@@ -98,14 +98,12 @@ export function matchLayout(state: State, { words, link, sat, items, seat }: Sew
     step = Math.min((width - 2 * left) / columns, height * 0.23);
   const size = Math.min(step * 0.72, height * 0.113);
   const base = small ? height * 0.4 : height * 0.43;
-  for (let index = 0; index < 7; index++) {
+  for (const [index, { x: cx, y: cy }] of patches.entries()) {
     const id = `patch${index + 1}`,
-      x = center + step * (index < 4 ? index - 1.5 : 5 - index),
+      x = center + (step * cx) / 24,
       y = base + Math.floor(index / columns) * height * 0.19;
     const chosen = state.match === index + 1;
     const scale = size / 16.8;
-    const cx = index < 4 ? 24 * index - 36 : 24 * (5 - index),
-      cy = index < 4 ? -13 : 9;
     items.push({
       key: id,
       col: NAVY,
