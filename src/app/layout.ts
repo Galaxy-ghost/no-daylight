@@ -1,8 +1,12 @@
 import type { StitchRun } from "../stage/batch.ts";
-import { CREAM, INK, NAVY, running, SUN, sewLine, sewPatch, textWidth, wrap } from "../stage/lettering.ts";
+import { CREAM, INK, NAVY, PALE, running, SUN, sewLine, sewPatch, textWidth, wrap } from "../stage/lettering.ts";
 import { homeLayout } from "./home.ts";
 import { matchLayout, tape } from "./other.ts";
 import { element, highContrast, input, type State } from "./state.ts";
+import { fill } from "./words.ts";
+
+/** The part of the button the needle has not reached. */
+const UNSEWN = "#5b6a94";
 
 interface Style {
   half?: number;
@@ -122,20 +126,49 @@ function sewing(S: State) {
     });
   const link = (id: string, s: string, x: number, y: number, size: number, o: Style = {}) =>
     words(id, s, x, y, size, { id, under: 1, ...o });
-  const satinButton = (id: string, s: string, x: number, y: number, w: number, h: number, size: number) => {
-    const th = Math.max(2.2, h * 0.04);
+  /** Its patch is sewn as the work goes on, `share` per cent of the way, over a paler one. */
+  const mendButton = (x: number, y: number, w: number, h: number, size: number, share: number | null) => {
+    if (share === null) {
+      satinButton("mend", t.mend, x, y, w, h, size);
+      return;
+    }
+    const thread = Math.max(2.2, h * 0.04),
+      label = fill(t.share, { p: share }),
+      lettering = Math.min(size, (w - h * 0.7) / textWidth(fill(t.share, { p: 100 }), 1, 0.03));
+    const patch = (key: string, col: string, night: string, part: number) =>
+      items.push({
+        key,
+        col,
+        night,
+        satin: true,
+        snap: true,
+        thread,
+        dur: 0.3,
+        hash: [x, y, w, h, part],
+        make: (out) => {
+          const all: number[] = [];
+          sewPatch(x, y, w, h, thread, all);
+          for (let i = 0; i < Math.round((all.length / 4) * part) * 4; i++) out.push(all[i]);
+        },
+      });
+    patch("mending", UNSEWN, tape ? UNSEWN : PALE, 1);
+    patch("mending-sewn", NAVY, tape ? NAVY : SUN, share / 100);
+    buttonWord("mending-word", label, x, y, w, h, lettering, true);
+    seat("mend", x, y, w, h, label);
+  };
+  const buttonWord = (
+    key: string,
+    s: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    size: number,
+    snap: boolean,
+  ) =>
     items.push({
-      key: `${id}-pad`,
-      col: NAVY,
-      night: tape ? NAVY : SUN,
-      satin: true,
-      thread: th,
-      dur: 0.7,
-      hash: [x, y, w, h],
-      make: (out) => sewPatch(x, y, w, h, th, out),
-    });
-    items.push({
-      key: `${id}-word`,
+      key,
+      snap,
       col: CREAM,
       night: tape ? CREAM : NAVY,
       satin: true,
@@ -154,6 +187,19 @@ function sewing(S: State) {
         );
       },
     });
+  const satinButton = (id: string, s: string, x: number, y: number, w: number, h: number, size: number) => {
+    const th = Math.max(2.2, h * 0.04);
+    items.push({
+      key: `${id}-pad`,
+      col: NAVY,
+      night: tape ? NAVY : SUN,
+      satin: true,
+      thread: th,
+      dur: 0.7,
+      hash: [x, y, w, h],
+      make: (out) => sewPatch(x, y, w, h, th, out),
+    });
+    buttonWord(`${id}-word`, s, x, y, w, h, size, false);
     seat(id, x, y, w, h, s);
   };
   const clothSet = (x: number, y: number, w: number, h: number, gx: number, gy: number, cols: number, size: number) => {
@@ -206,7 +252,14 @@ function sewing(S: State) {
     });
   };
 
-  return { seat, words, holes, link, satinButton, clothSet, sat, items, used };
+  return { seat, words, holes, link, satinButton, mendButton, clothSet, sat, items, used };
+}
+/** Back from the dive the way in is still there. Elsewhere the first control of the view has to do. */
+function focusAgain(fromDive: boolean) {
+  const controls = [...document.querySelectorAll<HTMLElement>("main button, main input:not(#file)")];
+  const first = controls.find((control) => !control.closest("[hidden]"));
+  const down = element("down");
+  (fromDive && !down.hidden ? down : first)?.focus({ preventScroll: true });
 }
 export type Sewing = ReturnType<typeof sewing>;
 export function layout(S: State, quick: boolean) {
@@ -218,7 +271,10 @@ export function layout(S: State, quick: boolean) {
   if (view === "home") homeLayout(S, kit);
   else if (view === "gap") tape(S, kit);
   else matchLayout(S, kit);
+  const focused = document.activeElement;
   for (const e of document.querySelectorAll<HTMLElement>("[data-seat]")) e.hidden = !used.has(e.id);
+  if (S.refocus || focused?.closest("[data-seat][hidden]")) focusAgain(S.refocus);
+  S.refocus = false;
   document.documentElement.lang = S.lang === "zh" ? "zh-CN" : "en";
   document.title = S.text.brand;
   element("lang").setAttribute("aria-label", S.text.langLabel);
@@ -234,8 +290,8 @@ export function layout(S: State, quick: boolean) {
   element("before").setAttribute("aria-pressed", String(S.wantMend < 0.5));
   element("after").setAttribute("aria-pressed", String(S.wantMend > 0.5));
   S.sampler.set(view, highContrast.matches ? [] : items, target, width, height, S.now, quick);
-  element("mend").toggleAttribute("disabled", !!S.pending);
-  element("closeGap").toggleAttribute("disabled", !!S.pending);
+  // Disabling a button would drop the focus. A press while something runs does nothing.
+  for (const id of ["mend", "closeGap"]) element(id).setAttribute("aria-disabled", String(!!S.pending));
 
   S.dirty = false;
 }

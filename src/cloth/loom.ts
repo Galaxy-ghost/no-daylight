@@ -9,7 +9,8 @@ export interface Job {
 }
 export type Reply<T> = { progress: number } | { result: T } | { error: string };
 
-export function openLoom(): Loom {
+/** `spawn` starts a worker that runs `worker.ts`. */
+export function openLoom(spawn: () => Worker): Loom {
   const active = new Map<Job["kind"], () => void>();
   let disposed = false;
   function run<T extends Prediction | Mend>(
@@ -22,7 +23,7 @@ export function openLoom(): Loom {
     active.get(kind)?.();
     if (disposed) return Promise.reject<T>(new Superseded());
     return new Promise<T>((resolve, reject) => {
-      const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+      const worker = spawn();
       function finish() {
         worker.onmessage = null;
         worker.onerror = null;

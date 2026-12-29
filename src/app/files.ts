@@ -1,17 +1,18 @@
 import { type Cloth, cloths, swatch } from "../cloth/index.ts";
-import { OpenError, openFile, writeFile } from "../formats/index.ts";
+import { extension, OpenError, openFile, writeFile } from "../formats/index.ts";
 import { moth } from "../samples/moth.ts";
 import { type Point, Viewport } from "../stage/camera.ts";
 import { Embroidery } from "../stage/geometry.ts";
 import { endDive, labelDive, liftOut } from "./depth.ts";
+import MatchWorker from "./match.worker.ts?worker&inline";
 import { compare, go, pullTo } from "./movement.ts";
-import { calm, dyeFor, element, type Request, type Source, type State } from "./state.ts";
+import { calm, dyeFor, element, mending, type Request, type Source, type State } from "./state.ts";
 
 const { twill, jersey, fleece, tearaway } = cloths;
 const fabrics = [twill, jersey, fleece, tearaway];
 function matchFabric(base: Cloth, firstClosed: number) {
   return new Promise<Cloth>((resolve, reject) => {
-    const worker = new Worker(new URL("./match.worker.ts", import.meta.url), { type: "module" });
+    const worker = new MatchWorker();
     worker.onmessage = ({ data }: MessageEvent<Cloth | null>) => {
       worker.terminate();
       if (data) resolve(data);
@@ -53,7 +54,7 @@ function remember(state: State, match: number | null) {
   }
 }
 export async function predict(state: State, source: Source, cloth: number, origin: Point, match: number | null) {
-  const job: Request = { kind: "predict", cloth, share: 0 };
+  const job: Request = { kind: "predict", cloth, match, share: 0 };
   state.pending = job;
   state.dirty = true;
   try {
@@ -100,6 +101,7 @@ export async function predict(state: State, source: Source, cloth: number, origi
     state.match = match;
     state.prediction = prediction;
     state.result = null;
+    state.stuck = false;
     state.pending = null;
     state.art.illuminate(prediction, null);
     state.seamY = null;
@@ -130,13 +132,19 @@ export function matchMachine(state: State, answer: number | null) {
   go(state, "home", false);
   void predict(state, state.source, state.cloth, [state.viewport.home.x, state.viewport.home.y], answer);
 }
+export function takeDropped(state: State, files: FileList) {
+  const file = [...files].find(({ name }) => extension(name)) ?? files[0];
+  if (file) void takeFile(state, file);
+}
 export async function takeFile(state: State, file: File) {
   state.armed = true;
   const reading = ++state.reading;
   try {
     const source = { ...openFile(new Uint8Array(await file.arrayBuffer()), file.name), name: file.name };
     if (state.reading !== reading) return;
-    await predict(state, source, state.cloth, [0, 0], state.match);
+    // A cloth picked a moment ago may still be on its way.
+    const { cloth, match } = state.pending?.kind === "predict" ? state.pending : state;
+    await predict(state, source, cloth, [0, 0], match);
   } catch (error) {
     if (reading !== state.reading) return;
     notify(
@@ -150,37 +158,40 @@ export async function takeFile(state: State, file: File) {
   }
 }
 export async function mend(state: State) {
-  if (!state.prediction || !state.fabric || state.result || state.pending) return;
+  if (!state.prediction || !state.fabric || state.result || state.stuck || state.pending) return;
   const job: Request = { kind: "mend", share: 0 };
   state.pending = job;
-  if (state.depth) {
-    labelDive("closeGap", state.text.mending);
-    element("up").toggleAttribute("disabled", true);
-  }
+  if (state.depth) labelDive(state);
   state.armed = true;
   state.dirty = true;
   try {
     const result = await state.loom.mend(state.source.design, state.fabric, 0, (share) => {
+      const shown = mending(state);
       job.share = share;
+      if (state.pending !== job || mending(state) === shown) return;
+      state.dirty = true;
+      if (state.depth) labelDive(state);
     });
     if (state.pending !== job) return;
+    state.pending = null;
+    if (!result.moved) {
+      state.stuck = state.dirty = true;
+      liftOut(state, false);
+      return;
+    }
     result.after.gaps.sort((a, b) => b.width - a.width);
     state.result = result;
-    state.pending = null;
     state.art.illuminate(state.prediction, result);
     state.dip = null;
     if (state.depth) liftOut(state, true);
-    else if (state.view === "sew") {
-      state.dirty = true;
-    } else compare(state, 1, true);
+    else if (state.view !== "sew") compare(state, 1, true);
+    state.dirty = true;
   } catch {
     if (state.pending === job) {
       state.pending = null;
       notify(state, state.text.error);
     }
-  } finally {
-    element("up").toggleAttribute("disabled", false);
-    if (state.depth && !state.result) labelDive("closeGap", state.text.mend);
+    if (state.depth) labelDive(state);
   }
 }
 export function save(state: State, patches: boolean) {

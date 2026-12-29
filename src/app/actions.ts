@@ -1,6 +1,6 @@
 import { clamp } from "../stage/camera.ts";
 import { descend, liftOut } from "./depth.ts";
-import { matchMachine, mend, predict, readMatch, save, takeFile } from "./files.ts";
+import { matchMachine, mend, predict, readMatch, save, takeDropped, takeFile } from "./files.ts";
 import { compare, go, playback, pullTo, scrub, toGap } from "./movement.ts";
 import { calm, element, input, type State } from "./state.ts";
 export function actions(state: State, signal: AbortSignal) {
@@ -164,7 +164,7 @@ export function actions(state: State, signal: AbortSignal) {
     "drop",
     (e) => {
       e.preventDefault();
-      if (e.dataTransfer?.files[0]) void takeFile(state, e.dataTransfer.files[0]);
+      if (e.dataTransfer) takeDropped(state, e.dataTransfer.files);
     },
     { signal },
   );
