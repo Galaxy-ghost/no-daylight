@@ -2,7 +2,7 @@ import { clamp } from "../stage/camera.ts";
 import { descend, liftOut } from "./depth.ts";
 import { matchMachine, mend, predict, readMatch, save, takeDropped, takeFile } from "./files.ts";
 import { compare, go, playback, pullTo, scrub, toGap } from "./movement.ts";
-import { calm, element, input, type State } from "./state.ts";
+import { calm, element, input, latestSource, type State } from "./state.ts";
 export function actions(state: State, signal: AbortSignal) {
   const { sheet } = state;
   const hot = (id: string) => {
@@ -104,7 +104,7 @@ export function actions(state: State, signal: AbortSignal) {
         state.armed = true;
         const { left, top, width, height } = element(`lc${index}`).getBoundingClientRect();
         const origin = state.viewport.world(left + width / 2, top + height / 2, state.viewport.home);
-        void predict(state, state.source, index, origin, readMatch(index));
+        void predict(state, latestSource(state), index, origin, readMatch(index));
       },
       { signal },
     );

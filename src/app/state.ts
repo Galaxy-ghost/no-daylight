@@ -32,7 +32,8 @@ export interface Drag {
   span: number;
 }
 export type Request =
-  { kind: "predict"; cloth: number; match: number | null; share: number } | { kind: "mend"; share: number };
+  | { kind: "predict"; source: Source; cloth: number; match: number | null; share: number }
+  | { kind: "mend"; share: number };
 export type Depth = {
   dive: Dive;
   phase: "enter" | "inside" | "close" | "leave";
@@ -75,6 +76,10 @@ export function dyeFor(source: Source): Dye[] {
   return dyes;
 }
 /** How far the mending is, in per cent, or null when none runs. */
+/** The file on its way in, or else the one on screen. */
+export function latestSource({ pending, source }: State) {
+  return pending?.kind === "predict" ? pending.source : source;
+}
 export function mending({ pending }: State) {
   return pending?.kind === "mend" ? Math.floor(pending.share * 100) : null;
 }

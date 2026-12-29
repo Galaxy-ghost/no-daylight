@@ -6,7 +6,7 @@ import { Embroidery } from "../stage/geometry.ts";
 import { endDive, labelDive, liftOut } from "./depth.ts";
 import MatchWorker from "./match.worker.ts?worker&inline";
 import { compare, go, pullTo } from "./movement.ts";
-import { calm, dyeFor, element, mending, type Request, type Source, type State } from "./state.ts";
+import { calm, dyeFor, element, latestSource, mending, type Request, type Source, type State } from "./state.ts";
 
 const { twill, jersey, fleece, tearaway } = cloths;
 const fabrics = [twill, jersey, fleece, tearaway];
@@ -54,7 +54,7 @@ function remember(state: State, match: number | null) {
   }
 }
 export async function predict(state: State, source: Source, cloth: number, origin: Point, match: number | null) {
-  const job: Request = { kind: "predict", cloth, match, share: 0 };
+  const job: Request = { kind: "predict", source, cloth, match, share: 0 };
   state.pending = job;
   state.dirty = true;
   try {
@@ -130,7 +130,7 @@ export async function predict(state: State, source: Source, cloth: number, origi
 }
 export function matchMachine(state: State, answer: number | null) {
   go(state, "home", false);
-  void predict(state, state.source, state.cloth, [state.viewport.home.x, state.viewport.home.y], answer);
+  void predict(state, latestSource(state), state.cloth, [state.viewport.home.x, state.viewport.home.y], answer);
 }
 export function takeDropped(state: State, files: FileList) {
   const file = [...files].find(({ name }) => extension(name)) ?? files[0];

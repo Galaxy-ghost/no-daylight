@@ -60,7 +60,9 @@ export function checkSample(name: keyof typeof cloths) {
     // The reference also counts slits thinner than 0.2 mm. The page leaves those out.
     expect(before.gaps.length).toBeLessThanOrEqual(expected.length);
     for (const gap of before.gaps) {
-      const near = expected.filter(([x, y]) => gap.cells.some((_, i) => i % 2 === 0 && Math.hypot(gap.cells[i] - x, gap.cells[i + 1] - y) < 0.21));
+      const near = expected.filter(([x, y]) =>
+        gap.cells.some((_, i) => i % 2 === 0 && Math.hypot(gap.cells[i] - x, gap.cells[i + 1] - y) < 0.21),
+      );
       if (!near.length) console.log(name, "new", gap.x, gap.y, gap.width, gap.area);
       else console.log(name, "same", gap.width, near[0][2], gap.area.toFixed(2), near[0][3]);
       expect(gap.cells.length * 0.005).toBeCloseTo(gap.area);
